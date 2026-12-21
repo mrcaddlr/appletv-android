@@ -64,8 +64,28 @@ jobs:
         with:
           packages: platforms;android-34 build-tools;34.0.0
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Restore persistent release signing keys
+        env:
+          LAUNCHER_KEYSTORE_BASE64: ${{ secrets.LAUNCHER_KEYSTORE_BASE64 }}
+          COMPANION_KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$LAUNCHER_KEYSTORE_BASE64" || { echo "::error::Add the LAUNCHER_KEYSTORE_BASE64 repository secret"; exit 1; }
+          test -n "$COMPANION_KEYSTORE_BASE64" || { echo "::error::Add the COMPANION_KEYSTORE_BASE64 repository secret"; exit 1; }
+          mkdir -p launcher/signing
+          printf '%s' "$LAUNCHER_KEYSTORE_BASE64" | base64 --decode > launcher/signing/launcher-release.jks
+          printf '%s' "$COMPANION_KEYSTORE_BASE64" | base64 --decode > launcher/signing/companion-release.jks
+          test -s launcher/signing/launcher-release.jks
+          test -s launcher/signing/companion-release.jks
       - name: Unit tests, lint and release build
         working-directory: launcher
+        env:
+          LAUNCHER_STORE_PASSWORD: ${{ secrets.LAUNCHER_STORE_PASSWORD }}
+          LAUNCHER_KEY_ALIAS: ${{ secrets.LAUNCHER_KEY_ALIAS }}
+          LAUNCHER_KEY_PASSWORD: ${{ secrets.LAUNCHER_KEY_PASSWORD }}
+          COMPANION_STORE_PASSWORD: ${{ secrets.COMPANION_STORE_PASSWORD }}
+          COMPANION_KEY_ALIAS: ${{ secrets.COMPANION_KEY_ALIAS }}
+          COMPANION_KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :phone-installer:assembleRelease
