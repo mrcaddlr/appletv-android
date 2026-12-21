@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.net.Uri;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -15,6 +18,9 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -35,6 +41,8 @@ public final class LauncherSettingsActivity extends Activity {
     private static final String[] CLOCK_FORMATS = {"system", "12", "24"};
     private final TextView[] clockChoices = new TextView[CLOCK_FORMATS.length];
     private TextView wallpaperChoice;
+    private TextView addBackgroundChoice;
+    private static final int PICK_BACKGROUND = 73;
     private TextView animationsChoice;
     private TextView advancedChoice;
     private TextView followThemeChoice;
@@ -125,6 +133,8 @@ public final class LauncherSettingsActivity extends Activity {
         }
         wallpaperChoice = findViewById(R.id.wallpaperChoice);
         wallpaperChoice.setOnClickListener(v -> showWallpaperPicker());
+        addBackgroundChoice = findViewById(R.id.addBackgroundChoice);
+        addBackgroundChoice.setOnClickListener(v -> pickBackground());
         animationsChoice = findViewById(R.id.animationsChoice);
         animationsChoice.setOnClickListener(v -> {
             animations = !animations;
@@ -217,6 +227,55 @@ public final class LauncherSettingsActivity extends Activity {
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+
+    /** Import a picture into the launcher's own wallpaper collection so it remains available after reboot. */
+    private void pickBackground() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("image/*");
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(pick, PICK_BACKGROUND);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.background_picker_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_BACKGROUND || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        String mime = getContentResolver().getType(uri);
+        String extension = "image/png".equals(mime) ? ".png"
+                : "image/webp".equals(mime) ? ".webp"
+                : "image/jpeg".equals(mime) ? ".jpg" : ".img";
+        File base = Config.dir(this);
+        File folder = base == null ? null : new File(base, "wallpapers");
+        if (folder == null || (!folder.isDirectory() && !folder.mkdirs())) {
+            Toast.makeText(this, R.string.background_import_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        File target = new File(folder, "custom_" + System.currentTimeMillis() + extension);
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             FileOutputStream output = new FileOutputStream(target)) {
+            if (input == null) throw new IOException("Unable to open selected image");
+            byte[] buffer = new byte[16 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+            choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, target.getName()).apply();
+            changed();
+            Toast.makeText(this, R.string.background_imported, Toast.LENGTH_SHORT).show();
+            refresh();
+        } catch (Exception failure) {
+            // Never leave a partial image in the collection.
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            Toast.makeText(this, R.string.background_import_failed, Toast.LENGTH_LONG).show();
+        }
     }
 
     /** Off, then every app with a TV entry point by name. Saved at once; it is read on the next boot. */
