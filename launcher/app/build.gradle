@@ -26,14 +26,22 @@ android {
         ]
     }
 
+    signingConfigs {
+        release {
+            // A dedicated, persistent key is required so every launcher update has the same signer.
+            storeFile file(System.getenv('LAUNCHER_KEYSTORE_PATH') ?: "${rootProject.projectDir}/signing/launcher-release.jks")
+            storePassword System.getenv('LAUNCHER_STORE_PASSWORD') ?: project.findProperty('LAUNCHER_STORE_PASSWORD')
+            keyAlias System.getenv('LAUNCHER_KEY_ALIAS') ?: project.findProperty('LAUNCHER_KEY_ALIAS')
+            keyPassword System.getenv('LAUNCHER_KEY_PASSWORD') ?: project.findProperty('LAUNCHER_KEY_PASSWORD')
+        }
+    }
+
     buildTypes {
         release {
-            // R8 strips and optimises the code (AndroidX included): smaller APK, faster start on a slow TV CPU.
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            // Sideloaded over ADB, never published: sign with the debug key so it installs over a debug build.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
     }
 
