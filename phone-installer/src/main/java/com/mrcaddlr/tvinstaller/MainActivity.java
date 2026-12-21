@@ -201,6 +201,10 @@ public class MainActivity extends Activity {
     private void scanForTv() {
         scanButton.setEnabled(false);
         installButton.setEnabled(false);
+        if (appsButton != null) appsButton.setEnabled(false);
+        if (restoreButton != null) restoreButton.setEnabled(false);
+        if (appleHomeButton != null) appleHomeButton.setEnabled(false);
+        if (googleHomeButton != null) googleHomeButton.setEnabled(false);
         tvIp = null;
         adbConnected = false;
         device.setText("Searching your Wi-Fi network…");
@@ -395,7 +399,7 @@ public class MainActivity extends Activity {
     private AbsAdbConnectionManager ensureConnected() throws Exception {
         AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
         if (tvIp == null) throw new IllegalStateException("Find the TV first.");
-        if (!manager.connect(tvIp, 5555)) throw new IllegalStateException("ADB connection failed. Check the TV's authorization prompt.");
+        if (!adbConnected && !manager.connect(tvIp, 5555)) throw new IllegalStateException("ADB connection failed. Check the TV's authorization prompt.");
         adbConnected = true;
         return manager;
     }
@@ -407,7 +411,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 AbsAdbConnectionManager manager = ensureConnected();
-                String all = shell(manager, "pm list packages --user 0");
+                String all = shell(manager, "pm list packages -s --user 0");
                 String disabled = shell(manager, "pm list packages -d --user 0");
                 Set<String> disabledSet = parsePackages(disabled);
                 Set<String> packages = parsePackages(all);
@@ -482,7 +486,26 @@ public class MainActivity extends Activity {
                 || p.contains("remotecontrol")
                 || p.contains("setupwraith")
                 || p.contains("networkstack")
-                || p.contains("wifi");
+                || p.contains("wifi")
+                || p.contains("bluetooth")
+                || p.contains("assistant")
+                || p.contains("voiceinteraction")
+                || p.contains("microphone")
+                || p.contains("hotword")
+                || p.contains("chromecast")
+                || p.contains("cast")
+                || p.contains("remote")
+                || p.contains("firmware")
+                || p.contains("ota")
+                || p.contains("update")
+                || p.contains("netflix")
+                || p.contains("youtube")
+                || p.contains("disney")
+                || p.contains("primevideo")
+                || p.contains("amazonvideo")
+                || p.contains("hbo")
+                || p.contains("appletv")
+                || p.contains("max");
     }
 
     private void confirmDisablePackage(String pkg) {
@@ -554,7 +577,8 @@ public class MainActivity extends Activity {
                 AbsAdbConnectionManager manager = ensureConnected();
                 for (String pkg : changes) {
                     String result = shell(manager, "pm enable --user 0 " + pkg);
-                    if (!result.toLowerCase().contains("error")) remaining.remove(pkg);
+                    String lower = result.toLowerCase();
+                    if (lower.contains("enabled") && !lower.contains("error")) remaining.remove(pkg);
                 }
                 getSharedPreferences("tv_changes", MODE_PRIVATE).edit()
                         .putStringSet("disabled_by_installer", remaining).apply();
