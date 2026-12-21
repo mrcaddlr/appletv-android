@@ -936,7 +936,7 @@ public class MainActivity extends Activity {
     private void initAdbIdentity() throws Exception {
         File keyFile = new File(getFilesDir(), "adb/adbkey");
         KadbCert.INSTANCE.configure(
-                new OkioFilePrivateKeyStore(Path.Companion.toPath(keyFile.getAbsolutePath())),
+                new OkioFilePrivateKeyStore(okio.PathKt.toPath(keyFile.getAbsolutePath(), false)),
                 new KadbCertPolicy(),
                 Collections.emptyList());
         KadbCert.INSTANCE.ensureReady();
