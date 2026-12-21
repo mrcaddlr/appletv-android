@@ -96,3 +96,5 @@ jobs:
             gh release create latest --title "Latest Apple TV Android launcher" --notes "Automatically updated by the main-branch CI build." --prerelease
           fi
           gh release upload latest launcher/app/build/outputs/apk/release/app-release.apk --clobber
+          cp phone-installer/build/outputs/apk/release/app-release.apk tv-companion.apk
+          gh release upload latest tv-companion.apk --clobber
