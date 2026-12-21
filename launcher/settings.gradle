@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "tvhome"
 include ':app', ':phone-installer'
+project(':phone-installer').projectDir = file('../phone-installer')
