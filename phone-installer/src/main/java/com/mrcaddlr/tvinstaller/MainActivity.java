@@ -1,6 +1,7 @@
 package com.mrcaddlr.tvinstaller;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -33,6 +34,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,6 +52,10 @@ public class MainActivity extends Activity {
     private TextView device;
     private Button scanButton;
     private Button installButton;
+    private Button appsButton;
+    private Button restoreButton;
+    private Button appleHomeButton;
+    private Button googleHomeButton;
     private String tvIp;
     private boolean adbConnected;
 
@@ -137,8 +144,49 @@ public class MainActivity extends Activity {
         panel.addView(installButton, installParams);
         installButton.setOnClickListener(v -> downloadAndInstall());
 
+        appsButton = new Button(this);
+        appsButton.setText("Manage installed apps");
+        appsButton.setEnabled(false);
+        LinearLayout.LayoutParams appsParams = new LinearLayout.LayoutParams(-1, -2);
+        appsParams.topMargin = dp(18);
+        panel.addView(appsButton, appsParams);
+        appsButton.setOnClickListener(v -> showAppManager());
+
+        restoreButton = new Button(this);
+        restoreButton.setText("No debloat changes to restore");
+        restoreButton.setEnabled(false);
+        LinearLayout.LayoutParams restoreParams = new LinearLayout.LayoutParams(-1, -2);
+        restoreParams.topMargin = dp(8);
+        panel.addView(restoreButton, restoreParams);
+        restoreButton.setOnClickListener(v -> restoreAllDebloatChanges());
+
+        TextView homeLabel = new TextView(this);
+        homeLabel.setText("DEFAULT HOME APP");
+        homeLabel.setTextColor(Color.rgb(155, 164, 184));
+        homeLabel.setTextSize(11);
+        homeLabel.setLetterSpacing(.1f);
+        LinearLayout.LayoutParams homeLabelParams = new LinearLayout.LayoutParams(-1, -2);
+        homeLabelParams.topMargin = dp(20);
+        panel.addView(homeLabel, homeLabelParams);
+
+        appleHomeButton = new Button(this);
+        appleHomeButton.setText("Use Apple TV launcher");
+        appleHomeButton.setEnabled(false);
+        LinearLayout.LayoutParams appleParams = new LinearLayout.LayoutParams(-1, -2);
+        appleParams.topMargin = dp(8);
+        panel.addView(appleHomeButton, appleParams);
+        appleHomeButton.setOnClickListener(v -> confirmHomeSwitch("com.gathin.tvhome", "Apple TV launcher"));
+
+        googleHomeButton = new Button(this);
+        googleHomeButton.setText("Switch back to Google TV");
+        googleHomeButton.setEnabled(false);
+        LinearLayout.LayoutParams googleParams = new LinearLayout.LayoutParams(-1, -2);
+        googleParams.topMargin = dp(8);
+        panel.addView(googleHomeButton, googleParams);
+        googleHomeButton.setOnClickListener(v -> confirmHomeSwitch("com.google.android.apps.tv.launcherx", "Google TV"));
+
         TextView note = new TextView(this);
-        note.setText("First connection: approve the ADB debugging prompt on your TV. The app never changes your TV's default Home app or disables its stock launcher.");
+        note.setText("Approve the ADB prompt on your TV. App management disables apps without uninstalling them, records changes for restoration, and never disables either launcher.");
         note.setTextColor(Color.rgb(135, 145, 165));
         note.setTextSize(12);
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
@@ -186,6 +234,10 @@ public class MainActivity extends Activity {
                             device.setText(pretty.isEmpty() ? "TCL Android TV" : pretty);
                             status.setText("Connected at " + host + ":5555");
                             installButton.setEnabled(true);
+                            appsButton.setEnabled(true);
+                            appleHomeButton.setEnabled(true);
+                            googleHomeButton.setEnabled(true);
+                            updateRestoreButton();
                             scanButton.setEnabled(true);
                         });
                         return;
@@ -292,6 +344,252 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+
+    private void confirmHomeSwitch(String packageName, String label) {
+        new AlertDialog.Builder(this)
+                .setTitle("Switch to " + label + "?")
+                .setMessage("This changes the TV's default Home app. It does not uninstall or disable either launcher. You can switch back from this screen.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Switch", (dialog, which) -> switchHome(packageName, label))
+                .show();
+    }
+
+    private void switchHome(String packageName, String label) {
+        setManagementBusy(true);
+        status.setText("Checking " + label + " on the TV…");
+        worker.execute(() -> {
+            try {
+                AbsAdbConnectionManager manager = ensureConnected();
+                String result = shell(manager, "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME");
+                String component = null;
+                for (String line : result.split("\\r?\\n")) {
+                    String candidate = line.trim();
+                    if (candidate.startsWith(packageName + "/")) {
+                        component = candidate;
+                        break;
+                    }
+                }
+                if (component == null) {
+                    throw new IllegalStateException(label + " is not installed or does not expose a Home activity.");
+                }
+                String changed = shell(manager, "cmd package set-home-activity --user 0 " + component);
+                if (changed.toLowerCase().contains("error") || changed.toLowerCase().contains("unknown command")) {
+                    throw new IllegalStateException(changed.trim());
+                }
+                String launch = shell(manager, "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+                runOnUiThread(() -> {
+                    status.setText("Home app switched to " + label + ". " + launch.trim());
+                    setManagementBusy(false);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("Could not switch Home app: " + safeMessage(e));
+                    setManagementBusy(false);
+                });
+            }
+        });
+    }
+
+    private AbsAdbConnectionManager ensureConnected() throws Exception {
+        AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
+        if (tvIp == null) throw new IllegalStateException("Find the TV first.");
+        if (!manager.connect(tvIp, 5555)) throw new IllegalStateException("ADB connection failed. Check the TV's authorization prompt.");
+        adbConnected = true;
+        return manager;
+    }
+
+    private void showAppManager() {
+        if (tvIp == null) return;
+        setManagementBusy(true);
+        status.setText("Reading installed apps…");
+        worker.execute(() -> {
+            try {
+                AbsAdbConnectionManager manager = ensureConnected();
+                String all = shell(manager, "pm list packages --user 0");
+                String disabled = shell(manager, "pm list packages -d --user 0");
+                Set<String> disabledSet = parsePackages(disabled);
+                Set<String> packages = parsePackages(all);
+                List<String> entries = new ArrayList<>();
+                List<String> ordered = new ArrayList<>(packages);
+                for (String pkg : ordered) {
+                    String state = disabledSet.contains(pkg) ? "  • disabled" : "";
+                    String protection = isProtectedPackage(pkg) ? "  • protected" : "";
+                    entries.add(pkg + state + protection);
+                }
+                runOnUiThread(() -> {
+                    setManagementBusy(false);
+                    if (entries.isEmpty()) {
+                        status.setText("The TV did not return an installed-app list.");
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Installed apps")
+                            .setItems(entries.toArray(new String[0]), (dialog, which) -> {
+                                String pkg = ordered.get(which);
+                                if (isProtectedPackage(pkg)) {
+                                    status.setText(pkg + " is protected because it may be needed for TV operation.");
+                                } else if (disabledSet.contains(pkg)) {
+                                    status.setText("This app is already disabled. Use Restore all for changes made by this installer.");
+                                } else {
+                                    confirmDisablePackage(pkg);
+                                }
+                            })
+                            .setPositiveButton("Close", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("Could not read apps: " + safeMessage(e));
+                    setManagementBusy(false);
+                });
+            }
+        });
+    }
+
+    private Set<String> parsePackages(String output) {
+        Set<String> result = new TreeSet<>();
+        for (String line : output.split("\\r?\\n")) {
+            String value = line.trim();
+            if (value.startsWith("package:")) result.add(value.substring("package:".length()).trim());
+        }
+        return result;
+    }
+
+    private boolean isProtectedPackage(String pkg) {
+        String p = pkg.toLowerCase();
+        return p.equals("com.google.android.tungsten.setupwraith")
+                || p.equals("com.android.systemui")
+                || p.equals("com.android.settings")
+                || p.equals("com.android.packageinstaller")
+                || p.equals("com.google.android.packageinstaller")
+                || p.equals("com.google.android.apps.tv.launcherx")
+                || p.equals("com.gathin.tvhome")
+                || p.equals("com.google.android.gms")
+                || p.equals("com.google.android.gsf")
+                || p.equals("com.android.providers.settings")
+                || p.equals("com.android.providers.media")
+                || p.equals("com.android.providers.downloads")
+                || p.equals("com.android.networkstack")
+                || p.equals("com.android.wifi")
+                || p.equals("com.android.wifi.resources")
+                || p.startsWith("com.android.tv.")
+                || p.startsWith("com.google.android.tv.framework")
+                || p.contains("hdmi")
+                || p.contains("tuner")
+                || p.contains("inputmethod")
+                || p.contains("remotecontrol")
+                || p.contains("setupwraith")
+                || p.contains("networkstack")
+                || p.contains("wifi");
+    }
+
+    private void confirmDisablePackage(String pkg) {
+        new AlertDialog.Builder(this)
+                .setTitle("Disable this app?")
+                .setMessage(pkg + "\n\nThis only disables the app for the TV's owner profile. It does not uninstall it. Some manufacturer apps may provide features you use. You can restore changes from this screen.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Disable", (dialog, which) -> disablePackage(pkg))
+                .show();
+    }
+
+    private void disablePackage(String pkg) {
+        if (isProtectedPackage(pkg)) {
+            status.setText("That package is protected.");
+            return;
+        }
+        setManagementBusy(true);
+        worker.execute(() -> {
+            try {
+                AbsAdbConnectionManager manager = ensureConnected();
+                String result = shell(manager, "pm disable-user --user 0 " + pkg);
+                if (result.toLowerCase().contains("error") || result.toLowerCase().contains("unknown package")) {
+                    throw new IllegalStateException(result.trim());
+                }
+                getSharedPreferences("tv_changes", MODE_PRIVATE).edit()
+                        .putStringSet("disabled_by_installer", updatedChangeSet(pkg, true)).apply();
+                runOnUiThread(() -> {
+                    status.setText("Disabled " + pkg + ". It is recorded for restoration.");
+                    updateRestoreButton();
+                    setManagementBusy(false);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("Could not disable app: " + safeMessage(e));
+                    setManagementBusy(false);
+                });
+            }
+        });
+    }
+
+    private Set<String> updatedChangeSet(String pkg, boolean add) {
+        Set<String> values = new TreeSet<>(getSharedPreferences("tv_changes", MODE_PRIVATE)
+                .getStringSet("disabled_by_installer", Collections.emptySet()));
+        if (add) values.add(pkg); else values.remove(pkg);
+        return values;
+    }
+
+    private void restoreAllDebloatChanges() {
+        Set<String> changes = new TreeSet<>(getSharedPreferences("tv_changes", MODE_PRIVATE)
+                .getStringSet("disabled_by_installer", Collections.emptySet()));
+        if (changes.isEmpty()) {
+            status.setText("There are no debloat changes to restore.");
+            updateRestoreButton();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Restore disabled apps?")
+                .setMessage("Re-enable " + changes.size() + " app(s) disabled by this installer. Other app settings are left alone.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Restore", (dialog, which) -> restorePackages(changes))
+                .show();
+    }
+
+    private void restorePackages(Set<String> changes) {
+        setManagementBusy(true);
+        worker.execute(() -> {
+            Set<String> remaining = new TreeSet<>(changes);
+            try {
+                AbsAdbConnectionManager manager = ensureConnected();
+                for (String pkg : changes) {
+                    String result = shell(manager, "pm enable --user 0 " + pkg);
+                    if (!result.toLowerCase().contains("error")) remaining.remove(pkg);
+                }
+                getSharedPreferences("tv_changes", MODE_PRIVATE).edit()
+                        .putStringSet("disabled_by_installer", remaining).apply();
+                runOnUiThread(() -> {
+                    status.setText(remaining.isEmpty()
+                            ? "All recorded app changes have been restored."
+                            : "Some apps could not be restored. " + remaining.size() + " remain in the restore list.");
+                    updateRestoreButton();
+                    setManagementBusy(false);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("Restore failed: " + safeMessage(e));
+                    setManagementBusy(false);
+                });
+            }
+        });
+    }
+
+    private void updateRestoreButton() {
+        if (restoreButton == null) return;
+        Set<String> changes = getSharedPreferences("tv_changes", MODE_PRIVATE)
+                .getStringSet("disabled_by_installer", Collections.emptySet());
+        restoreButton.setEnabled(tvIp != null && !changes.isEmpty());
+        restoreButton.setText(changes.isEmpty() ? "No debloat changes to restore"
+                : "Restore all debloat changes (" + changes.size() + ")");
+    }
+
+    private void setManagementBusy(boolean busy) {
+        if (appsButton != null) appsButton.setEnabled(!busy && tvIp != null);
+        if (appleHomeButton != null) appleHomeButton.setEnabled(!busy && tvIp != null);
+        if (googleHomeButton != null) googleHomeButton.setEnabled(!busy && tvIp != null);
+        if (restoreButton != null) restoreButton.setEnabled(!busy && tvIp != null
+                && !getSharedPreferences("tv_changes", MODE_PRIVATE)
+                .getStringSet("disabled_by_installer", Collections.emptySet()).isEmpty());
     }
 
     private File downloadLatestApk() throws Exception {
