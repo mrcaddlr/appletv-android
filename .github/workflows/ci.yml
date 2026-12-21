@@ -187,3 +187,17 @@ jobs:
           test -n "$phone_apk" || { echo "::error::Phone companion APK was not found"; exit 1; }
           cp "$phone_apk" tv-companion.apk
           gh release upload latest tv-companion.apk --clobber
+
+      - name: Publish preview APKs to GitHub Releases
+        if: steps.signing.outputs.persistent != 'true' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view latest-preview >/dev/null 2>&1; then
+            gh release create latest-preview --title "Latest Apple TV Android launcher (preview)" --notes "Preview build from main. These APKs use temporary CI signing keys and cannot update an installation signed with a different key. Configure the persistent release signing secrets for stable update-compatible APKs." --prerelease --target "$GITHUB_SHA"
+          fi
+          phone_apk="$(find phone-installer/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$phone_apk" || { echo "::error::Phone companion APK was not found"; exit 1; }
+          cp launcher/app/build/outputs/apk/release/app-release.apk tv-home-preview.apk
+          cp "$phone_apk" tv-companion-preview.apk
+          gh release upload latest-preview tv-home-preview.apk tv-companion-preview.apk --clobber
