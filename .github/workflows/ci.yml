@@ -69,6 +69,19 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :phone-installer:assembleRelease
+      - name: Verify installable APK signatures and package IDs
+        run: |
+          set -o pipefail
+          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          launcher_apk="launcher/app/build/outputs/apk/release/app-release.apk"
+          phone_apk="$(find phone-installer/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$phone_apk" || { echo "::error::Phone companion APK was not found"; exit 1; }
+          "$apksigner" verify --verbose --print-certs "$launcher_apk"
+          "$apksigner" verify --verbose --print-certs "$phone_apk"
+          "$aapt" dump badging "$launcher_apk" | grep -F "package: name='com.gathin.tvhome'"
+          "$aapt" dump badging "$phone_apk" | grep -F "package: name='com.mrcaddlr.tvinstaller'"
+          "$aapt" dump badging "$phone_apk" | grep -F "sdkVersion:'26'"
       - name: The launcher stays small
         run: |
           size=$(stat -c %s launcher/app/build/outputs/apk/release/app-release.apk)
