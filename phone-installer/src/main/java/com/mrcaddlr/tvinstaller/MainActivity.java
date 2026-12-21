@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -57,6 +58,7 @@ public class MainActivity extends Activity {
     private Button restoreButton;
     private Button appleHomeButton;
     private Button googleHomeButton;
+    private final List<Button> remoteButtons = new ArrayList<>();
     private String tvIp;
     private boolean adbConnected;
 
@@ -67,136 +69,224 @@ public class MainActivity extends Activity {
     }
 
     private void buildUi() {
-        getWindow().setStatusBarColor(Color.rgb(10, 11, 16));
-        getWindow().setNavigationBarColor(Color.rgb(10, 11, 16));
+        getWindow().setStatusBarColor(Color.rgb(12, 14, 20));
+        getWindow().setNavigationBarColor(Color.rgb(12, 14, 20));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(30), dp(24), dp(24));
-        root.setBackgroundColor(Color.rgb(10, 11, 16));
+        root.setPadding(dp(20), dp(24), dp(20), dp(30));
+        root.setBackgroundColor(Color.rgb(12, 14, 20));
 
         TextView eyebrow = new TextView(this);
-        eyebrow.setText("APPLE TV FOR ANDROID");
-        eyebrow.setTextColor(Color.rgb(155, 164, 184));
-        eyebrow.setTextSize(12);
-        eyebrow.setLetterSpacing(.12f);
+        eyebrow.setText("APPLE TV COMPANION");
+        eyebrow.setTextColor(Color.rgb(150, 163, 184));
+        eyebrow.setTextSize(11);
+        eyebrow.setLetterSpacing(.14f);
         root.addView(eyebrow);
 
         TextView title = new TextView(this);
-        title.setText("TV Companion");
+        title.setText("Your TV, in hand.");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(32);
+        title.setTextSize(30);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
-        titleParams.topMargin = dp(8);
+        titleParams.topMargin = dp(7);
         root.addView(title, titleParams);
 
         TextView intro = new TextView(this);
-        intro.setText("Install updates, manage apps, and switch your TV's Home screen over Wi-Fi.");
-        intro.setTextColor(Color.rgb(190, 196, 210));
-        intro.setTextSize(15);
+        intro.setText("A simple remote and companion for your Android TV.");
+        intro.setTextColor(Color.rgb(170, 180, 197));
+        intro.setTextSize(14);
         LinearLayout.LayoutParams introParams = new LinearLayout.LayoutParams(-1, -2);
-        introParams.topMargin = dp(8);
+        introParams.topMargin = dp(5);
         root.addView(intro, introParams);
 
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(18), dp(18), dp(18), dp(18));
-        panel.setBackgroundColor(Color.rgb(25, 28, 38));
-        LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(-1, -2);
-        panelParams.topMargin = dp(28);
-        root.addView(panel, panelParams);
-
-        TextView label = new TextView(this);
-        label.setText("YOUR TV");
-        label.setTextColor(Color.rgb(155, 164, 184));
-        label.setTextSize(11);
-        label.setLetterSpacing(.1f);
-        panel.addView(label);
-
+        LinearLayout connectionCard = card(root);
+        addSectionLabel(connectionCard, "CONNECTION");
         device = new TextView(this);
-        device.setText("Searching your Wi-Fi network…");
+        device.setText("Searching for your TV…");
         device.setTextColor(Color.WHITE);
         device.setTextSize(18);
         device.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         LinearLayout.LayoutParams deviceParams = new LinearLayout.LayoutParams(-1, -2);
         deviceParams.topMargin = dp(10);
-        panel.addView(device, deviceParams);
+        connectionCard.addView(device, deviceParams);
 
         status = new TextView(this);
         status.setText("Make sure your phone and TV are on the same Wi-Fi.");
-        status.setTextColor(Color.rgb(174, 181, 197));
+        status.setTextColor(Color.rgb(171, 181, 198));
         status.setTextSize(13);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
-        statusParams.topMargin = dp(8);
-        panel.addView(status, statusParams);
+        statusParams.topMargin = dp(6);
+        connectionCard.addView(status, statusParams);
 
-        scanButton = new Button(this);
-        scanButton.setText("Find TV");
-        LinearLayout.LayoutParams scanParams = new LinearLayout.LayoutParams(-1, -2);
-        scanParams.topMargin = dp(22);
-        panel.addView(scanButton, scanParams);
+        scanButton = makeButton("Find my TV", true);
+        LinearLayout.LayoutParams scanParams = new LinearLayout.LayoutParams(-1, dp(50));
+        scanParams.topMargin = dp(16);
+        connectionCard.addView(scanButton, scanParams);
         scanButton.setOnClickListener(v -> scanForTv());
 
-        installButton = new Button(this);
-        installButton.setText("Download and install launcher");
+        LinearLayout remoteCard = card(root);
+        addSectionLabel(remoteCard, "REMOTE");
+        TextView remoteHint = new TextView(this);
+        remoteHint.setText("Tap to navigate your TV. Connect first to enable controls.");
+        remoteHint.setTextColor(Color.rgb(155, 167, 186));
+        remoteHint.setTextSize(12);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
+        hintParams.topMargin = dp(5);
+        remoteCard.addView(remoteHint, hintParams);
+
+        addRemoteRow(remoteCard, new String[] {"", "↑", ""}, new int[] {-1, 19, -1});
+        addRemoteRow(remoteCard, new String[] {"←", "OK", "→"}, new int[] {21, 23, 22});
+        addRemoteRow(remoteCard, new String[] {"", "↓", ""}, new int[] {-1, 20, -1});
+        addRemoteRow(remoteCard, new String[] {"Back", "Home", "Menu"}, new int[] {4, 3, 82});
+        addRemoteRow(remoteCard, new String[] {"Vol −", "Mute", "Vol +"}, new int[] {25, 164, 24});
+        addRemoteRow(remoteCard, new String[] {"Rewind", "Play / pause", "Forward"}, new int[] {89, 85, 90});
+
+        LinearLayout manageCard = card(root);
+        addSectionLabel(manageCard, "TV MANAGEMENT");
+        installButton = makeButton("Install or update launcher", true);
         installButton.setEnabled(false);
-        LinearLayout.LayoutParams installParams = new LinearLayout.LayoutParams(-1, -2);
-        installParams.topMargin = dp(12);
-        panel.addView(installButton, installParams);
+        addCardButton(manageCard, installButton, 14);
         installButton.setOnClickListener(v -> downloadAndInstall());
 
-        appsButton = new Button(this);
-        appsButton.setText("Manage installed apps");
+        appsButton = makeButton("Manage installed apps", false);
         appsButton.setEnabled(false);
-        LinearLayout.LayoutParams appsParams = new LinearLayout.LayoutParams(-1, -2);
-        appsParams.topMargin = dp(18);
-        panel.addView(appsButton, appsParams);
+        addCardButton(manageCard, appsButton, 9);
         appsButton.setOnClickListener(v -> showAppManager());
 
-        restoreButton = new Button(this);
-        restoreButton.setText("No debloat changes to restore");
+        restoreButton = makeButton("No app changes to restore", false);
         restoreButton.setEnabled(false);
-        LinearLayout.LayoutParams restoreParams = new LinearLayout.LayoutParams(-1, -2);
-        restoreParams.topMargin = dp(8);
-        panel.addView(restoreButton, restoreParams);
+        addCardButton(manageCard, restoreButton, 9);
         restoreButton.setOnClickListener(v -> restoreAllDebloatChanges());
 
         TextView homeLabel = new TextView(this);
         homeLabel.setText("DEFAULT HOME APP");
-        homeLabel.setTextColor(Color.rgb(155, 164, 184));
+        homeLabel.setTextColor(Color.rgb(150, 163, 184));
         homeLabel.setTextSize(11);
         homeLabel.setLetterSpacing(.1f);
         LinearLayout.LayoutParams homeLabelParams = new LinearLayout.LayoutParams(-1, -2);
-        homeLabelParams.topMargin = dp(20);
-        panel.addView(homeLabel, homeLabelParams);
+        homeLabelParams.topMargin = dp(19);
+        manageCard.addView(homeLabel, homeLabelParams);
 
-        appleHomeButton = new Button(this);
-        appleHomeButton.setText("Use Apple TV launcher");
+        appleHomeButton = makeButton("Use Apple TV launcher", false);
         appleHomeButton.setEnabled(false);
-        LinearLayout.LayoutParams appleParams = new LinearLayout.LayoutParams(-1, -2);
-        appleParams.topMargin = dp(8);
-        panel.addView(appleHomeButton, appleParams);
+        addCardButton(manageCard, appleHomeButton, 9);
         appleHomeButton.setOnClickListener(v -> confirmHomeSwitch("com.gathin.tvhome", "Apple TV launcher"));
 
-        googleHomeButton = new Button(this);
-        googleHomeButton.setText("Switch back to Google TV");
+        googleHomeButton = makeButton("Switch back to Google TV", false);
         googleHomeButton.setEnabled(false);
-        LinearLayout.LayoutParams googleParams = new LinearLayout.LayoutParams(-1, -2);
-        googleParams.topMargin = dp(8);
-        panel.addView(googleHomeButton, googleParams);
+        addCardButton(manageCard, googleHomeButton, 9);
         googleHomeButton.setOnClickListener(v -> confirmHomeSwitch("com.google.android.apps.tv.launcherx", "Google TV"));
 
         TextView note = new TextView(this);
-        note.setText("Approve the ADB prompt on your TV. App management disables apps without uninstalling them, records changes for restoration, and never disables either launcher.");
-        note.setTextColor(Color.rgb(135, 145, 165));
+        note.setText("App management disables apps without uninstalling them. Changes made here are recorded so you can restore them later. System and launcher apps stay protected.");
+        note.setTextColor(Color.rgb(125, 138, 159));
         note.setTextSize(12);
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
-        noteParams.topMargin = dp(22);
-        root.addView(note, noteParams);
+        noteParams.topMargin = dp(18);
+        manageCard.addView(note, noteParams);
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(17), dp(17), dp(17), dp(17));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(25, 29, 39));
+        bg.setCornerRadius(dp(22));
+        panel.setBackground(bg);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(18);
+        parent.addView(panel, params);
+        return panel;
+    }
+
+    private void addSectionLabel(LinearLayout parent, String value) {
+        TextView label = new TextView(this);
+        label.setText(value);
+        label.setTextColor(Color.rgb(150, 163, 184));
+        label.setTextSize(11);
+        label.setLetterSpacing(.12f);
+        label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        parent.addView(label);
+    }
+
+    private Button makeButton(String text, boolean primary) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setAllCaps(false);
+        button.setTextColor(primary ? Color.rgb(12, 16, 24) : Color.WHITE);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(primary ? Color.rgb(226, 232, 242) : Color.rgb(43, 49, 63));
+        bg.setCornerRadius(dp(15));
+        button.setBackground(bg);
+        button.setStateListAnimator(null);
+        return button;
+    }
+
+    private void addCardButton(LinearLayout parent, Button button, int topMargin) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
+        params.topMargin = dp(topMargin);
+        parent.addView(button, params);
+    }
+
+    private void addRemoteRow(LinearLayout parent, String[] labels, int[] keyCodes) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.topMargin = dp(8);
+        parent.addView(row, rowParams);
+        for (int i = 0; i < labels.length; i++) {
+            if (keyCodes[i] < 0) {
+                View spacer = new View(this);
+                row.addView(spacer, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            } else {
+                final String actionLabel = labels[i];
+                Button button = makeButton(actionLabel, actionLabel.equals("OK"));
+                button.setTextSize(actionLabel.length() > 5 ? 12 : 15);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(48), 1f);
+                if (i > 0) params.leftMargin = dp(7);
+                row.addView(button, params);
+                final int code = keyCodes[i];
+                button.setOnClickListener(v -> sendRemoteKey(code, actionLabel));
+                remoteButtons.add(button);
+                button.setEnabled(false);
+            }
+        }
+    }
+
+    private void setRemoteEnabled(boolean enabled) {
+        for (Button button : remoteButtons) button.setEnabled(enabled);
+    }
+
+    private void sendRemoteKey(int keyCode, String label) {
+        if (tvIp == null) {
+            status.setText("Find and connect to your TV before using the remote.");
+            return;
+        }
+        worker.execute(() -> {
+            try {
+                AbsAdbConnectionManager manager = ensureConnected();
+                shell(manager, "input keyevent " + keyCode);
+                runOnUiThread(() -> status.setText("Remote: " + label));
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("Remote command failed: " + safeMessage(e));
+                    setRemoteEnabled(false);
+                });
+            }
+        });
     }
 
     private void scanForTv() {
@@ -208,6 +298,7 @@ public class MainActivity extends Activity {
         if (googleHomeButton != null) googleHomeButton.setEnabled(false);
         tvIp = null;
         adbConnected = false;
+        setRemoteEnabled(false);
         device.setText("Searching your Wi-Fi network…");
         status.setText("Checking for Android TV devices with ADB enabled.");
         worker.execute(() -> {
@@ -243,6 +334,7 @@ public class MainActivity extends Activity {
                             appsButton.setEnabled(true);
                             appleHomeButton.setEnabled(true);
                             googleHomeButton.setEnabled(true);
+                            setRemoteEnabled(true);
                             updateRestoreButton();
                             scanButton.setEnabled(true);
                         });
@@ -644,6 +736,7 @@ public class MainActivity extends Activity {
         if (appsButton != null) appsButton.setEnabled(!busy && tvIp != null);
         if (appleHomeButton != null) appleHomeButton.setEnabled(!busy && tvIp != null);
         if (googleHomeButton != null) googleHomeButton.setEnabled(!busy && tvIp != null);
+        setRemoteEnabled(!busy && tvIp != null);
         if (restoreButton != null) restoreButton.setEnabled(!busy && tvIp != null
                 && !getSharedPreferences("tv_changes", MODE_PRIVATE)
                 .getStringSet("disabled_by_installer", Collections.emptySet()).isEmpty());
