@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         root.addView(eyebrow);
 
         TextView title = new TextView(this);
-        title.setText("TV Installer");
+        title.setText("TV Companion");
         title.setTextColor(Color.WHITE);
         title.setTextSize(32);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
         root.addView(title, titleParams);
 
         TextView intro = new TextView(this);
-        intro.setText("Find your TCL TV and install the latest launcher build over Wi-Fi.");
+        intro.setText("Install updates, manage apps, and switch your TV's Home screen over Wi-Fi.");
         intro.setTextColor(Color.rgb(190, 196, 210));
         intro.setTextSize(15);
         LinearLayout.LayoutParams introParams = new LinearLayout.LayoutParams(-1, -2);
@@ -470,6 +470,10 @@ public class MainActivity extends Activity {
                 || p.equals("com.google.android.packageinstaller")
                 || p.equals("com.google.android.apps.tv.launcherx")
                 || p.equals("com.gathin.tvhome")
+                || p.startsWith("com.tcl.")
+                || p.startsWith("com.cvte.")
+                || p.startsWith("com.amlogic.")
+                || p.startsWith("com.droidlogic.")
                 || p.equals("com.google.android.gms")
                 || p.equals("com.google.android.gsf")
                 || p.equals("com.android.providers.settings")
@@ -484,6 +488,7 @@ public class MainActivity extends Activity {
                 || p.contains("tuner")
                 || p.contains("inputmethod")
                 || p.contains("remotecontrol")
+                || p.contains("tvinput")
                 || p.contains("setupwraith")
                 || p.contains("networkstack")
                 || p.contains("wifi")
