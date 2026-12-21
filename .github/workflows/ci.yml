@@ -1,5 +1,11 @@
 name: CI
 
+# Only the newest commit on a branch needs a full build. This prevents stale
+# builds from racing each other and reporting failures for superseded code.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
