@@ -147,6 +147,24 @@ public class MainActivity extends Activity {
         shell.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
         setContentView(shell);
         showTab(selectedTab);
+        scanButton.setEnabled(true);
+        if (tvIp != null && adbConnected) {
+            device.setText("TCL Android TV");
+            status.setText("Connected at " + tvIp + ":5555");
+            installButton.setEnabled(true);
+            appsButton.setEnabled(true);
+            appleHomeButton.setEnabled(true);
+            googleHomeButton.setEnabled(true);
+            setRemoteEnabled(true);
+            updateRestoreButton();
+        } else {
+            installButton.setEnabled(false);
+            appsButton.setEnabled(false);
+            appleHomeButton.setEnabled(false);
+            googleHomeButton.setEnabled(false);
+            setRemoteEnabled(false);
+            updateRestoreButton();
+        }
     }
 
     private View buildRemotePage() {
