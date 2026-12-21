@@ -44,9 +44,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import io.github.muntashirakon.adb.AbsAdbConnectionManager;
-import io.github.muntashirakon.adb.AdbStream;
-import io.github.muntashirakon.adb.LocalServices;
+import com.flyfishxu.kadb.Kadb;
+import com.flyfishxu.kadb.KadbOptions;
+import com.flyfishxu.kadb.DelayedAckMode;
+import com.flyfishxu.kadb.cert.KadbCert;
+import com.flyfishxu.kadb.cert.KadbCertPolicy;
+import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore;
+import com.flyfishxu.kadb.stream.AdbStream;
+import okio.Path;
 
 public class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -82,8 +87,21 @@ public class MainActivity extends Activity {
                 && (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES);
         buildUi();
-        scanForTv();
+        try {
+            initAdbIdentity();
+            scanForTv();
+        } catch (Exception e) {
+            Log.e("TVCompanion", "Could not initialize the persistent ADB identity", e);
+            status.setText("Could not prepare the TV connection. Restart the companion and try again.");
+        }
     }
+
+    private LinearLayout pageHost;
+    private View remotePage;
+    private View setupPage;
+    private View settingsPage;
+    private String selectedTab = "remote";
+    private boolean darkMode;
 
     private int color(int light, int dark) { return darkMode ? dark : light; }
     private int pageBackground() { return color(Color.rgb(242, 242, 247), Color.rgb(0, 0, 0)); }
@@ -546,68 +564,45 @@ public class MainActivity extends Activity {
         }
         final String target = tvIp;
         worker.execute(() -> {
-            Exception lastFailure = null;
-            for (int attempt = 0; attempt < 2; attempt++) {
-                try {
-                    ensureRemoteControlSession(target);
-                    remoteControlInput.write((keyCode + "\n").getBytes(StandardCharsets.US_ASCII));
-                    remoteControlInput.flush();
-                    runOnUiThread(() -> status.setText("Sent " + label + " to your TV."));
-                    return;
-                } catch (Exception e) {
-                    lastFailure = e;
-                    closeRemoteControlSession();
-                    if (attempt == 0) {
-                        try {
-                            AdbConnectionManager.reset(this);
-                        } catch (Exception resetFailure) {
-                            resetFailure.addSuppressed(e);
-                            lastFailure = resetFailure;
-                        }
-                    }
-                }
+            try {
+                ensureRemoteControlSession(target);
+                // Never replay an ambiguous keypress. The TV may already have received it.
+                remoteControlStream.getSink().writeUtf8(keyCode + "\n").flush();
+                runOnUiThread(() -> status.setText("Sent " + label + " to your TV."));
+            } catch (Exception e) {
+                Log.e("TVCompanion", "Remote-control ADB session failed", e);
+                closeRemoteControlSession();
+                discardAdbSession();
+                runOnUiThread(() -> {
+                    status.setText("The TV connection was interrupted. Tap Find TV to reconnect.");
+                    setRemoteEnabled(false);
+                });
             }
-            if (lastFailure != null) Log.e("TVCompanion", "Remote-control ADB session failed", lastFailure);
-            runOnUiThread(() -> {
-                status.setText("The TV connection was interrupted. Tap Find TV to reconnect.");
-                setRemoteEnabled(false);
-            });
         });
     }
 
     private void ensureRemoteControlSession(String target) throws Exception {
-        if (remoteControlStream != null && !remoteControlStream.isClosed()
-                && remoteControlManager != null && remoteControlManager.isConnected()) {
-            return;
-        }
+        if (remoteControlStream != null && remoteControlManager != null
+                && remoteControlManager.connectionCheck()) return;
         closeRemoteControlSession();
-        AbsAdbConnectionManager manager = ensureConnected();
-        // Keep one interactive shell alive and feed it key codes. This avoids
-        // opening and closing an ADB shell stream for every remote-button tap.
-        // exec: is a raw, non-PTY stream. Tellyscope uses the same raw exec pipe
-        // for its persistent on-TV key helper; unlike a PTY, it does not echo input.
+        Kadb manager = ensureConnected();
+        // A raw exec stream has no PTY echo and stays open for successive key events.
         String command = "while IFS= read -r key; do input keyevent \"$key\" >/dev/null 2>&1; done";
-        AdbStream stream = manager.openStream("exec:" + command);
-        if (stream.isClosed()) {
-            throw new IOException("The TV closed the remote-control session while opening it.");
-        }
-        InputStream output = stream.openInputStream();
+        AdbStream stream = manager.open("exec:" + command);
         remoteControlManager = manager;
         remoteControlStream = stream;
-        remoteControlInput = stream.openOutputStream();
-        watchRemoteControlStream(stream, output);
+        watchRemoteControlStream(stream);
     }
 
-    private void watchRemoteControlStream(AdbStream stream, InputStream output) {
+    private void watchRemoteControlStream(AdbStream stream) {
         probes.execute(() -> {
-            try (InputStream input = output) {
-                copy(input, new ByteArrayOutputStream());
+            try {
+                while (stream.getSource().readUtf8Line() != null) { /* drain output */ }
             } catch (Exception e) {
                 Log.e("TVCompanion", "Remote-control stream ended", e);
             } finally {
                 if (remoteControlStream == stream) {
                     remoteControlStream = null;
-                    remoteControlInput = null;
                     remoteControlManager = null;
                     adbConnected = false;
                     runOnUiThread(() -> {
@@ -625,14 +620,9 @@ public class MainActivity extends Activity {
     private void closeRemoteControlSession() {
         AdbStream stream = remoteControlStream;
         remoteControlStream = null;
-        remoteControlInput = null;
         remoteControlManager = null;
         if (stream != null) {
-            try {
-                stream.close();
-            } catch (Exception ignored) {
-                // The transport may already have closed the stream.
-            }
+            try { stream.close(); } catch (Exception ignored) { }
         }
     }
 
@@ -643,6 +633,8 @@ public class MainActivity extends Activity {
         if (restoreButton != null) restoreButton.setEnabled(false);
         if (appleHomeButton != null) appleHomeButton.setEnabled(false);
         if (googleHomeButton != null) googleHomeButton.setEnabled(false);
+        closeRemoteControlSession();
+        discardAdbSession();
         tvIp = null;
         adbConnected = false;
         setRemoteEnabled(false);
@@ -655,39 +647,38 @@ public class MainActivity extends Activity {
                     showScanFailure("No ADB device found. Check that the TV is on the same Wi-Fi and network ADB is enabled.");
                     return;
                 }
-                AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
                 String unauthorizedIp = null;
                 for (String host : candidates) {
-                    boolean connected = false;
+                    Kadb manager = createAdbSession(host);
                     try {
-                        connected = manager.connect(host, 5555);
-                    } catch (Exception ignored) { }
-                    if (!connected) {
+                        String handshake = shell(manager, "echo ok").trim();
+                        if (!"ok".equals(handshake)) throw new IOException("ADB handshake returned an unexpected response.");
+                        String info = shell(manager,
+                                "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.product.device");
+                        String lower = info.toLowerCase();
+                        if (lower.contains("tcl") || lower.contains("g09")) {
+                            tvIp = host;
+                            adbSession = manager;
+                            adbConnected = true;
+                            String pretty = info.replace("\r", "").trim().replace("\n", " ");
+                            runOnUiThread(() -> {
+                                device.setText(pretty.isEmpty() ? "TCL Android TV" : pretty);
+                                status.setText("Connected at " + host + ":5555");
+                                installButton.setEnabled(true);
+                                appsButton.setEnabled(true);
+                                appleHomeButton.setEnabled(true);
+                                googleHomeButton.setEnabled(true);
+                                setRemoteEnabled(true);
+                                updateRestoreButton();
+                                scanButton.setEnabled(true);
+                            });
+                            return;
+                        }
+                        manager.close();
+                    } catch (Exception connectionFailure) {
+                        manager.close();
                         if (unauthorizedIp == null) unauthorizedIp = host;
-                        try { manager.disconnect(); } catch (Exception ignored) { }
-                        continue;
                     }
-                    String info = shellWithReconnect(manager, host,
-                            "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.product.device");
-                    String lower = info.toLowerCase();
-                    if (lower.contains("tcl") || lower.contains("g09")) {
-                        tvIp = host;
-                        adbConnected = true;
-                        String pretty = info.replace("\r", "").trim().replace("\n", " ");
-                        runOnUiThread(() -> {
-                            device.setText(pretty.isEmpty() ? "TCL Android TV" : pretty);
-                            status.setText("Connected at " + host + ":5555");
-                            installButton.setEnabled(true);
-                            appsButton.setEnabled(true);
-                            appleHomeButton.setEnabled(true);
-                            googleHomeButton.setEnabled(true);
-                            setRemoteEnabled(true);
-                            updateRestoreButton();
-                            scanButton.setEnabled(true);
-                        });
-                        return;
-                    }
-                    try { manager.disconnect(); } catch (Exception ignored) { }
                 }
                 if (unauthorizedIp != null) {
                     final String found = unauthorizedIp;
@@ -710,54 +701,19 @@ public class MainActivity extends Activity {
      * the TV is still settling after authorization. Retry the identity query
      * once on a fresh transport instead of failing the whole discovery scan.
      */
-    private String shellWithReconnect(AbsAdbConnectionManager manager,
-                                      String host, String command) throws Exception {
+    private String shellWithReconnect(Kadb manager, String host, String command) throws Exception {
         if (host == null || host.trim().isEmpty()) {
             throw new IllegalStateException("TV address is missing. Find your TV again.");
         }
-
-        AbsAdbConnectionManager active = manager;
-        Exception lastFailure = null;
-        for (int attempt = 0; attempt < 3; attempt++) {
-            try {
-                // The library exposes the transport state. Do not trust the UI flag
-                // after the TV or Wi-Fi has dropped the underlying socket.
-                if (!active.isConnected()) {
-                    if (attempt > 0) {
-                        active = AdbConnectionManager.reset(this);
-                    }
-                    if (!active.connect(host, 5555) && !active.isConnected()) {
-                        throw new IOException("TV refused the ADB reconnection.");
-                    }
-                }
-                String result = shell(active, command);
-                adbConnected = true;
-                return result;
-            } catch (Exception e) {
-                lastFailure = e;
-                adbConnected = false;
-                try {
-                    closeRemoteControlSession();
-                    active = AdbConnectionManager.reset(this);
-                } catch (Exception resetFailure) {
-                    resetFailure.addSuppressed(e);
-                    lastFailure = resetFailure;
-                }
-                if (attempt < 2) {
-                    try {
-                        if (!active.isConnected() && !active.connect(host, 5555)) {
-                            throw new IOException("TV did not accept the new ADB transport.");
-                        }
-                    } catch (Exception reconnectFailure) {
-                        reconnectFailure.addSuppressed(lastFailure);
-                        lastFailure = reconnectFailure;
-                    }
-                }
-            }
+        if (manager == null || !manager.connectionCheck()) {
+            adbConnected = false;
+            closeRemoteControlSession();
+            discardAdbSession();
+            throw new IOException("The TV connection is no longer active. Reconnect before sending another command.");
         }
-        throw lastFailure == null
-                ? new IOException("ADB shell failed after three connection attempts.")
-                : lastFailure;
+        String result = shell(manager, command);
+        adbConnected = true;
+        return result;
     }
 
     private List<String> findOpenAdbHosts() throws Exception {
@@ -817,7 +773,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 File apk = downloadLatestApk();
-                AbsAdbConnectionManager manager = ensureConnected();
+                Kadb manager = ensureConnected();
                 runOnUiThread(() -> status.setText("Sending APK to " + tvIp + "…"));
                 pushApk(manager, apk, "/data/local/tmp/appletv-android.apk");
                 runOnUiThread(() -> status.setText("Installing launcher on the TV…"));
@@ -826,7 +782,7 @@ public class MainActivity extends Activity {
                     throw new IllegalStateException(result.isEmpty() ? "The TV did not confirm installation." : result.trim());
                 }
                 closeRemoteControlSession();
-                try { manager.disconnect(); } catch (Exception ignored) { }
+                try { manager.close(); } catch (Exception ignored) { }
                 adbConnected = false;
                 runOnUiThread(() -> {
                     device.setText("Launcher installed");
@@ -859,7 +815,7 @@ public class MainActivity extends Activity {
         status.setText("Checking " + label + " on the TV…");
         worker.execute(() -> {
             try {
-                AbsAdbConnectionManager manager = ensureConnected();
+                Kadb manager = ensureConnected();
                 String result = shellWithReconnect(manager, tvIp, "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME");
                 String component = null;
                 for (String line : result.split("\\r?\\n")) {
@@ -890,17 +846,46 @@ public class MainActivity extends Activity {
         });
     }
 
-    private AbsAdbConnectionManager ensureConnected() throws Exception {
+    private Kadb ensureConnected() throws Exception {
         if (tvIp == null) throw new IllegalStateException("Find the TV first.");
-        AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
-        if (!manager.isConnected()) {
+        Kadb current = adbSession;
+        if (current != null && current.connectionCheck()) return current;
+        discardAdbSession();
+        Kadb fresh = createAdbSession(tvIp);
+        try {
+            String answer = shell(fresh, "echo ok").trim();
+            if (!"ok".equals(answer)) throw new IOException("The TV did not complete the ADB handshake.");
+            adbSession = fresh;
+            adbConnected = true;
+            return fresh;
+        } catch (Exception e) {
+            fresh.close();
             adbConnected = false;
-            if (!manager.connect(tvIp, 5555) && !manager.isConnected()) {
-                throw new IllegalStateException("ADB connection failed. Check that the TV is awake and still authorizes this phone.");
-            }
+            throw e;
         }
-        adbConnected = true;
-        return manager;
+    }
+
+    private Kadb createAdbSession(String host) {
+        return Kadb.Companion.create(host, 5555, 3000, 0,
+                new KadbOptions(DelayedAckMode.AOSP_DEFAULT, null));
+    }
+
+    private void initAdbIdentity() throws Exception {
+        File keyFile = new File(getFilesDir(), "adb/adbkey");
+        KadbCert.INSTANCE.configure(
+                new OkioFilePrivateKeyStore(Path.Companion.toPath(keyFile.getAbsolutePath(), false)),
+                new KadbCertPolicy(),
+                Collections.emptyList());
+        KadbCert.INSTANCE.ensureReady();
+    }
+
+    private void discardAdbSession() {
+        Kadb old = adbSession;
+        adbSession = null;
+        adbConnected = false;
+        if (old != null) {
+            try { old.close(); } catch (Exception ignored) { }
+        }
     }
 
     private void showAppManager() {
@@ -909,7 +894,7 @@ public class MainActivity extends Activity {
         status.setText("Reading installed apps…");
         worker.execute(() -> {
             try {
-                AbsAdbConnectionManager manager = ensureConnected();
+                Kadb manager = ensureConnected();
                 String all = shellWithReconnect(manager, tvIp, "pm list packages -s --user 0");
                 String disabled = shellWithReconnect(manager, tvIp, "pm list packages -d --user 0");
                 Set<String> disabledSet = parsePackages(disabled);
@@ -1029,7 +1014,7 @@ public class MainActivity extends Activity {
         setManagementBusy(true);
         worker.execute(() -> {
             try {
-                AbsAdbConnectionManager manager = ensureConnected();
+                Kadb manager = ensureConnected();
                 String result = shellWithReconnect(manager, tvIp, "pm disable-user --user 0 " + pkg);
                 if (result.toLowerCase().contains("error") || result.toLowerCase().contains("unknown package")) {
                     throw new IllegalStateException(result.trim());
@@ -1078,7 +1063,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             Set<String> remaining = new TreeSet<>(changes);
             try {
-                AbsAdbConnectionManager manager = ensureConnected();
+                Kadb manager = ensureConnected();
                 for (String pkg : changes) {
                     String result = shellWithReconnect(manager, tvIp, "pm enable --user 0 " + pkg);
                     String lower = result.toLowerCase();
@@ -1166,42 +1151,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static void pushApk(AbsAdbConnectionManager manager, File apk, String remotePath) throws Exception {
-        try (InputStream source = new java.io.FileInputStream(apk);
-             AdbStream stream = manager.openStream(LocalServices.SYNC)) {
-            OutputStream output = stream.openOutputStream();
-            InputStream response = stream.openInputStream();
-            writeSyncRequest(output, "SEND", remotePath + ",0644");
-            byte[] buffer = new byte[64 * 1024];
-            int count;
-            while ((count = source.read(buffer)) != -1) {
-                if (count == 0) continue;
-                writeSyncData(output, buffer, count);
-            }
-            writeSyncIdAndInt(output, "DONE", (int) (System.currentTimeMillis() / 1000L));
-            byte[] id = new byte[4];
-            readFully(response, id);
-            String reply = new String(id, StandardCharsets.US_ASCII);
-            if ("FAIL".equals(reply)) {
-                int length = readIntLE(response);
-                byte[] message = new byte[Math.min(Math.max(length, 0), 4096)];
-                readFully(response, message);
-                throw new IllegalStateException(new String(message, StandardCharsets.UTF_8));
-            }
-            if (!"OKAY".equals(reply)) throw new IllegalStateException("Unexpected ADB file-transfer response: " + reply);
-        }
+    private static void pushApk(Kadb manager, File apk, String remotePath) throws Exception {
+        if (manager == null || !manager.connectionCheck()) throw new IOException("ADB connection is closed.");
+        manager.push(apk, remotePath, 0644, System.currentTimeMillis());
     }
 
-    private static String shell(AbsAdbConnectionManager manager, String command) throws Exception {
-        // libadb-android documents shell:<command> as its one-shot command
-        // service. The stream closes when the command exits; the ADB transport
-        // remains available for the next command.
-        try (AdbStream stream = manager.openStream("shell:" + command);
-             InputStream input = stream.openInputStream();
-             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            copy(input, output);
-            return output.toString(StandardCharsets.UTF_8.name());
-        }
+    private static String shell(Kadb manager, String command) throws Exception {
+        if (manager == null || !manager.connectionCheck()) throw new IOException("ADB connection is closed.");
+        return manager.shell(command).getAllOutput();
     }
 
     private static void writeSyncRequest(OutputStream output, String id, String path) throws Exception {
