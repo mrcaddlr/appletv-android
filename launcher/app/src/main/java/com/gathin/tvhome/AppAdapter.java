@@ -201,6 +201,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private int docked, emptySlots;
     /** Never shown as tiles (res/values/config.xml, hidden_apps). */
     private final Set<String> hidden;
+    private final Set<String> themeHidden;
     /** Apps pre-seeded into the App library's "added" set (config.xml library_apps); empty by default. */
     private final Set<String> libraryPreload;
     private final boolean animations;
@@ -231,7 +232,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         this.dockSize = dockSize;
         this.favourites = cfg.dockApps;
         this.fillDock = cfg.fillDock;
-        this.hidden = new HashSet<>(cfg.hiddenApps);
+        this.themeHidden = new HashSet<>(cfg.hiddenApps);
+        this.hidden = new HashSet<>(themeHidden);
+        this.hidden.addAll(TilePreferences.hidden(ctx));
         this.libraryPreload = new HashSet<>(cfg.libraryApps);
         this.animations = cfg.animations;
         this.advancedEffects = cfg.animations && cfg.advancedEffects;
@@ -261,6 +264,9 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
      * so focus follows it); hidden_apps wins over a card, and a card's package in dock_apps takes that slot.
      */
     void reload(List<Cards.Card> cards, List<ResolveInfo> leanback) {
+        hidden.clear();
+        hidden.addAll(themeHidden);
+        hidden.addAll(TilePreferences.hidden(ctx));
         PackageManager pm = ctx.getPackageManager();
         // The LEANBACK query is shared with the module-card check (MainActivity); copy it before adding
         // library apps so the caller's list stays as it was.
@@ -496,23 +502,40 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         // A fully opaque banner covers the whole card (centerCrop), so the card's own fill under it is drawn for
         // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
         h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
-        if (uniformTiles && e.banner == null) {
+        if (uniformTiles && e.banner == null && e.icon != null) {
             if (e.backdrop == null) e.backdrop = backdrop(e.icon, ambientColorAt(position));
             h.card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop));
         }
+        String tileBackground = TilePreferences.background(ctx, e.pkg);
+        if ("glass".equals(tileBackground)) {
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xB83B4658, 0xA8141B28});
+            bg.setCornerRadius(16 * ctx.getResources().getDisplayMetrics().density);
+            bg.setStroke(Math.max(1, Math.round(ctx.getResources().getDisplayMetrics().density)), 0x66FFFFFF);
+            h.card.setBackground(bg);
+        } else if ("dark".equals(tileBackground) || "red".equals(tileBackground)
+                || "blue".equals(tileBackground) || "light".equals(tileBackground)
+                || "transparent".equals(tileBackground)) {
+            int color = "dark".equals(tileBackground) ? 0xFF111318
+                    : "red".equals(tileBackground) ? 0xFF8E2435
+                    : "blue".equals(tileBackground) ? 0xFF183D68
+                    : "light".equals(tileBackground) ? 0xFFE5EAF2 : 0x00000000;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(color);
+            bg.setCornerRadius(16 * ctx.getResources().getDisplayMetrics().density);
+            bg.setStroke(Math.max(1, Math.round(ctx.getResources().getDisplayMetrics().density)), 0x40FFFFFF);
+            h.card.setBackground(bg);
+        }
         if (e.banner != null) {
-            h.icon.setImageDrawable(null);
-            h.banner.setImageDrawable(e.banner);
-            h.banner.setVisibility(View.VISIBLE);
-            h.icon.setVisibility(View.GONE);
-            h.label.setVisibility(View.GONE);
+            h.icon.setImageDrawable(null); h.banner.setImageDrawable(e.banner);
+            h.banner.setVisibility(View.VISIBLE); h.icon.setVisibility(View.GONE); h.label.setVisibility(View.GONE);
+        } else if (e.icon != null) {
+            h.banner.setImageDrawable(null); h.banner.setVisibility(View.GONE);
+            h.icon.setImageDrawable(e.icon); h.icon.setVisibility(View.VISIBLE);
+            h.label.setText(e.label); h.label.setVisibility(uniformTiles ? View.GONE : View.VISIBLE);
         } else {
-            h.banner.setImageDrawable(null);
-            h.banner.setVisibility(View.GONE);
-            h.icon.setImageDrawable(e.icon);
-            h.icon.setVisibility(View.VISIBLE);
-            h.label.setText(e.label);
-            h.label.setVisibility(uniformTiles ? View.GONE : View.VISIBLE);
+            h.banner.setImageDrawable(null); h.banner.setVisibility(View.GONE);
+            h.icon.setImageDrawable(null); h.icon.setVisibility(View.GONE); h.label.setVisibility(View.GONE);
         }
         h.card.setOnClickListener(v -> launch(e));
         h.card.setOnLongClickListener(v -> {
