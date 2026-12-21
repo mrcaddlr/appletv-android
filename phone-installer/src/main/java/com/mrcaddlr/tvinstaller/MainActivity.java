@@ -116,28 +116,33 @@ public class MainActivity extends Activity {
         pageHost.addView(setupPage);
         pageHost.addView(settingsPage);
 
+        View tabDivider = new View(this);
+        tabDivider.setBackgroundColor(color(Color.rgb(225, 225, 230), Color.rgb(56, 56, 58)));
+        shell.addView(tabDivider, new LinearLayout.LayoutParams(-1, dp(1)));
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setGravity(Gravity.CENTER);
-        tabs.setPadding(dp(12), dp(8), dp(12), dp(8));
+        tabs.setPadding(dp(14), dp(7), dp(14), dp(7));
         tabs.setBackgroundColor(surfaceColor());
         String[] names = {"Remote", "Setup", "Settings"};
         String[] ids = {"remote", "setup", "settings"};
-        String[] glyphs = {"⌘", "▦", "⚙"};
+        String[] glyphs = {"⌖", "▤", "⚙"};
         for (int i = 0; i < names.length; i++) {
             final String id = ids[i];
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(8), dp(5), dp(8), dp(5));
+            item.setPadding(dp(8), dp(7), dp(8), dp(7));
             TextView glyph = new TextView(this);
             glyph.setText(glyphs[i]);
-            glyph.setTextSize(19);
+            glyph.setTextSize(20);
             glyph.setGravity(Gravity.CENTER);
+            glyph.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
             TextView label = new TextView(this);
             label.setText(names[i]);
             label.setTextSize(11);
             label.setGravity(Gravity.CENTER);
+            label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             item.addView(glyph);
             item.addView(label);
             item.setOnClickListener(v -> showTab(id));
@@ -168,24 +173,30 @@ public class MainActivity extends Activity {
     }
 
     private View buildRemotePage() {
-        LinearLayout root = pageRoot("Remote", "Your TV, at your fingertips.");
-        LinearLayout remoteCard = card(root);
-        addSectionLabel(remoteCard, "REMOTE");
-        TextView hint = bodyText("Use the controls to navigate your TV.");
+        LinearLayout root = pageRoot("Remote", "A simple, precise way to control your TV.");
+        LinearLayout padCard = card(root);
+        addSectionLabel(padCard, "NAVIGATION");
+        TextView hint = bodyText("Tap to move. Hold a direction to repeat.");
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
         hp.topMargin = dp(4);
-        remoteCard.addView(hint, hp);
+        padCard.addView(hint, hp);
         LinearLayout dpad = new LinearLayout(this);
         dpad.setOrientation(LinearLayout.VERTICAL);
+        dpad.setGravity(Gravity.CENTER);
+        dpad.setPadding(dp(8), dp(10), dp(8), dp(4));
+        dpad.setBackground(roundDrawable(secondarySurface(), 24));
         LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, -2);
         dp.topMargin = dp(15);
-        remoteCard.addView(dpad, dp);
-        addRemoteRow(dpad, new String[] {"", "↑", ""}, new int[] {-1, 19, -1});
-        addRemoteRow(dpad, new String[] {"←", "OK", "→"}, new int[] {21, 23, 22});
-        addRemoteRow(dpad, new String[] {"", "↓", ""}, new int[] {-1, 20, -1});
-        addRemoteRow(remoteCard, new String[] {"Back", "Home", "Menu"}, new int[] {4, 3, 82});
-        addRemoteRow(remoteCard, new String[] {"Vol −", "Mute", "Vol +"}, new int[] {25, 164, 24});
-        addRemoteRow(remoteCard, new String[] {"Rewind", "Play / pause", "Forward"}, new int[] {89, 85, 90});
+        padCard.addView(dpad, dp);
+        addDpadRow(dpad, new String[] {"", "↑", ""}, new int[] {-1, 19, -1});
+        addDpadRow(dpad, new String[] {"←", "●", "→"}, new int[] {21, 23, 22});
+        addDpadRow(dpad, new String[] {"", "↓", ""}, new int[] {-1, 20, -1});
+
+        LinearLayout controls = card(root);
+        addSectionLabel(controls, "CONTROLS");
+        addRemoteRow(controls, new String[] {"Back", "Home", "Menu"}, new int[] {4, 3, 82});
+        addRemoteRow(controls, new String[] {"Vol −", "Mute", "Vol +"}, new int[] {25, 164, 24});
+        addRemoteRow(controls, new String[] {"Rewind", "Play / pause", "Forward"}, new int[] {89, 85, 90});
         return wrapPage(root);
     }
 
@@ -356,12 +367,14 @@ public class MainActivity extends Activity {
             for (int i = 0; i < tabs.getChildCount(); i++) {
                 LinearLayout item = (LinearLayout) tabs.getChildAt(i);
                 boolean selected = ("tab:" + tab).equals(item.getTag());
+                item.setBackground(roundDrawable(selected ? secondarySurface() : surfaceColor(), 13));
                 for (int j = 0; j < item.getChildCount(); j++) {
                     TextView label = (TextView) item.getChildAt(j);
                     label.setTextColor(selected ? accentColor() : secondaryText());
                 }
-                item.animate().scaleX(selected ? 1.04f : 1f).scaleY(selected ? 1.04f : 1f)
-                        .setDuration(160).start();
+                item.animate().scaleX(selected ? 1.035f : 1f).scaleY(selected ? 1.035f : 1f)
+                        .alpha(selected ? 1f : .78f).setDuration(180)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             }
         }
     }
@@ -422,6 +435,34 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(48));
         params.topMargin = dp(topMargin);
         parent.addView(button, params);
+    }
+
+    private void addDpadRow(LinearLayout parent, String[] labels, int[] keyCodes) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.topMargin = dp(6);
+        parent.addView(row, rowParams);
+        for (int i = 0; i < labels.length; i++) {
+            if (keyCodes[i] < 0) {
+                row.addView(new View(this), new LinearLayout.LayoutParams(dp(58), dp(54)));
+                continue;
+            }
+            final String actionLabel = keyCodes[i] == 23 ? "OK" : labels[i];
+            Button button = makeButton(actionLabel, keyCodes[i] == 23);
+            button.setTextSize(keyCodes[i] == 23 ? 13 : 23);
+            button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            button.setBackground(roundDrawable(keyCodes[i] == 23 ? accentColor()
+                    : color(Color.WHITE, Color.rgb(58, 58, 60)), 28));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(54), dp(54));
+            if (i > 0) params.leftMargin = dp(9);
+            row.addView(button, params);
+            final int code = keyCodes[i];
+            button.setOnClickListener(v -> sendRemoteKey(code, actionLabel));
+            remoteButtons.add(button);
+            button.setEnabled(false);
+        }
     }
 
     private void addRemoteRow(LinearLayout parent, String[] labels, int[] keyCodes) {
