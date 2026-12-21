@@ -405,7 +405,7 @@ public class MainActivity extends Activity {
             next.animate().alpha(1f).translationY(0f).setDuration(220)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         }
-        View nav = ((LinearLayout) pageHost.getParent()).getChildAt(1);
+        View nav = ((LinearLayout) pageHost.getParent()).getChildAt(2);
         if (nav instanceof LinearLayout) {
             LinearLayout tabs = (LinearLayout) nav;
             for (int i = 0; i < tabs.getChildCount(); i++) {
