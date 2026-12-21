@@ -275,16 +275,31 @@ public class MainActivity extends Activity {
             status.setText("Find and connect to your TV before using the remote.");
             return;
         }
+        final String target = tvIp;
         worker.execute(() -> {
+            AbsAdbConnectionManager manager = null;
             try {
-                AbsAdbConnectionManager manager = ensureConnected();
-                shellWithReconnect(manager, tvIp, "input keyevent " + keyCode);
+                // Treat each remote tap as a short-lived ADB session. Some TV
+                // adbd builds tear down the transport after a shell service exits;
+                // never reuse that transport for the next button press.
+                manager = AdbConnectionManager.reset(this);
+                if (!manager.connect(target, 5555) && !manager.isConnected()) {
+                    throw new IOException("TV did not accept a fresh ADB connection.");
+                }
+                shell(manager, "input keyevent " + keyCode);
                 runOnUiThread(() -> status.setText("Remote: " + label));
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    status.setText("Remote command failed: " + safeMessage(e));
-                    setRemoteEnabled(false);
+                    status.setText("Remote command failed: " + safeMessage(e)
+                            + ". The next tap will start a fresh connection.");
+                    // Keep controls available. A failed transport must not lock
+                    // the entire remote until the user rescans the TV.
+                    setRemoteEnabled(tvIp != null);
                 });
+            } finally {
+                if (manager != null) {
+                    try { manager.disconnect(); } catch (Exception ignored) { }
+                }
             }
         });
     }
@@ -844,7 +859,10 @@ public class MainActivity extends Activity {
     }
 
     private static String shell(AbsAdbConnectionManager manager, String command) throws Exception {
-        try (AdbStream stream = manager.openStream("shell:" + command);
+        // exec: runs a one-shot command without allocating an interactive PTY.
+        // That is the correct ADB service for discrete remote key events and
+        // avoids leaving a shell session attached to the transport.
+        try (AdbStream stream = manager.openStream("exec:" + command);
              InputStream input = stream.openInputStream();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             copy(input, output);
