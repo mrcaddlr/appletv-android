@@ -51,9 +51,7 @@ import com.flyfishxu.kadb.KadbOptions;
 import com.flyfishxu.kadb.DelayedAckMode;
 import com.flyfishxu.kadb.cert.KadbCert;
 import com.flyfishxu.kadb.cert.KadbCertPolicy;
-import com.flyfishxu.kadb.cert.OkioFilePrivateKeyStore;
 import com.flyfishxu.kadb.stream.AdbStream;
-import okio.Path;
 
 public class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -936,7 +934,7 @@ public class MainActivity extends Activity {
     private void initAdbIdentity() throws Exception {
         File keyFile = new File(getFilesDir(), "adb/adbkey");
         KadbCert.INSTANCE.configure(
-                new OkioFilePrivateKeyStore(okio.PathKt.toPath(keyFile.getAbsolutePath(), false)),
+                new FilePrivateKeyStore(keyFile),
                 new KadbCertPolicy(),
                 Collections.emptyList());
         KadbCert.INSTANCE.ensureReady();
