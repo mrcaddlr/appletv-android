@@ -220,6 +220,12 @@ public class MainActivity extends Activity {
         addCardButton(connectionCard, scanButton, 15);
         scanButton.setOnClickListener(v -> scanForTv());
 
+        LinearLayout firstRun = card(root);
+        addSectionLabel(firstRun, "FIRST-TIME SETUP");
+        addSetupStep(firstRun, "1", "Enable network debugging", "On your TV, open Developer options and turn on network or wireless debugging.");
+        addSetupStep(firstRun, "2", "Approve this phone", "When the TV asks to allow debugging, confirm the prompt.");
+        addSetupStep(firstRun, "3", "Connect", "Keep both devices on the same Wi-Fi, then tap Find TV above.");
+
         LinearLayout management = card(root);
         addSectionLabel(management, "TV MANAGEMENT");
         installButton = makeButton("Install or update launcher", true);
@@ -249,6 +255,39 @@ public class MainActivity extends Activity {
         noteParams.topMargin = dp(13);
         management.addView(note, noteParams);
         return wrapPage(root);
+    }
+
+    private void addSetupStep(LinearLayout parent, String number, String title, String description) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.topMargin = dp(15);
+        parent.addView(row, rowParams);
+        TextView index = new TextView(this);
+        index.setText(number);
+        index.setGravity(Gravity.CENTER);
+        index.setTextColor(accentColor());
+        index.setTextSize(14);
+        index.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        index.setBackground(roundDrawable(secondarySurface(), 18));
+        row.addView(index, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        copyParams.leftMargin = dp(12);
+        row.addView(copy, copyParams);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(primaryText());
+        heading.setTextSize(14);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        copy.addView(heading);
+        TextView detail = bodyText(description);
+        detail.setTextSize(12);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
+        detailParams.topMargin = dp(2);
+        copy.addView(detail, detailParams);
     }
 
     private View buildSettingsPage() {
@@ -298,8 +337,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, -2);
         nameParams.topMargin = dp(8);
         about.addView(appName, nameParams);
-        TextView version = bodyText("Version 1.0");
+        TextView version = bodyText("Version 1.0 · Android companion");
         about.addView(version);
+        TextView signing = bodyText("Updates are designed to install over the existing companion when signed with the same release key.");
+        LinearLayout.LayoutParams signingParams = new LinearLayout.LayoutParams(-1, -2);
+        signingParams.topMargin = dp(8);
+        about.addView(signing, signingParams);
         return wrapPage(root);
     }
 
