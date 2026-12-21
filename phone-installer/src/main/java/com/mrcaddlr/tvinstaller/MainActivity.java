@@ -312,10 +312,20 @@ public class MainActivity extends Activity {
         TextView index = new TextView(this);
         index.setText(number);
         index.setGravity(Gravity.CENTER);
-        index.setTextColor(accentColor());
+        int stepAccent = "1".equals(number)
+                ? color(Color.rgb(88, 86, 214), Color.rgb(174, 170, 255))
+                : "2".equals(number)
+                ? color(Color.rgb(0, 145, 130), Color.rgb(100, 220, 200))
+                : color(Color.rgb(191, 105, 45), Color.rgb(255, 190, 130));
+        int stepSurface = "1".equals(number)
+                ? color(Color.rgb(242, 240, 255), Color.rgb(55, 52, 78))
+                : "2".equals(number)
+                ? color(Color.rgb(232, 248, 245), Color.rgb(39, 66, 62))
+                : color(Color.rgb(255, 243, 232), Color.rgb(76, 57, 43));
+        index.setTextColor(stepAccent);
         index.setTextSize(14);
         index.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        index.setBackground(roundDrawable(secondarySurface(), 18));
+        index.setBackground(roundDrawable(stepSurface, 18));
         row.addView(index, new LinearLayout.LayoutParams(dp(34), dp(34)));
         LinearLayout copy = new LinearLayout(this);
         copy.setOrientation(LinearLayout.VERTICAL);
@@ -499,6 +509,7 @@ public class MainActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(17), dp(17), dp(17), dp(17));
         panel.setBackground(roundDrawable(surfaceColor(), 20));
+        panel.setElevation(dp(1));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.topMargin = dp(16);
         parent.addView(panel, params);
