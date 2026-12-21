@@ -70,8 +70,8 @@ public class MainActivity extends Activity {
     // Remote keys share one long-lived shell process. One-shot shell commands
     // close their ADB stream after every key and have been unreliable on this TV.
     private volatile AdbStream remoteControlStream;
-    private OutputStream remoteControlInput;
-    private volatile AbsAdbConnectionManager remoteControlManager;
+    private volatile Kadb remoteControlManager;
+    private volatile Kadb adbSession;
 
     private LinearLayout pageHost;
     private View remotePage;
