@@ -55,6 +55,7 @@ public final class LauncherSettingsActivity extends Activity {
     private String glassStyle;
     private TextView dockGlassChoice;
     private TextView glassStyleChoice;
+    private TextView manageHiddenChoice;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -147,6 +148,8 @@ public final class LauncherSettingsActivity extends Activity {
             refresh();
         });
         glassStyleChoice = findViewById(R.id.glassStyleChoice);
+        manageHiddenChoice = findViewById(R.id.manageHiddenChoice);
+        manageHiddenChoice.setOnClickListener(v -> showHiddenApps());
         glassStyleChoice.setOnClickListener(v -> {
             glassStyle = Config.GLASS_DEFAULT.equals(glassStyle) ? Config.GLASS_RIM
                     : Config.GLASS_RIM.equals(glassStyle) ? Config.GLASS_HALO : Config.GLASS_DEFAULT;
@@ -252,6 +255,34 @@ public final class LauncherSettingsActivity extends Activity {
 
 
     /** Import a picture into the launcher's own wallpaper collection so it remains available after reboot. */
+    private void showHiddenApps() {
+        List<String> packages = new ArrayList<>(TilePreferences.hidden(this));
+        Collections.sort(packages);
+        if (packages.isEmpty()) {
+            Toast.makeText(this, R.string.hidden_apps_empty, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        CharSequence[] labels = new CharSequence[packages.size()];
+        boolean[] checked = new boolean[packages.size()];
+        PackageManager pm = getPackageManager();
+        for (int i = 0; i < packages.size(); i++) {
+            String pkg = packages.get(i);
+            try {
+                labels[i] = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+            } catch (PackageManager.NameNotFoundException missing) {
+                labels[i] = pkg;
+            }
+            checked[i] = true;
+        }
+        new AlertDialog.Builder(this).setTitle(R.string.manage_hidden_apps)
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (!isChecked && !TilePreferences.setHidden(this, packages.get(which), false)) {
+                        Toast.makeText(this, R.string.library_save_failed, Toast.LENGTH_LONG).show();
+                    }
+                }).setPositiveButton(android.R.string.ok, (dialog, which) -> changed())
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     private void pickBackground() {
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
