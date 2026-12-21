@@ -85,7 +85,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tv-installer-phone
-          path: phone-installer/build/outputs/apk/release/phone-installer-release.apk
+          path: phone-installer/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
       - name: Publish latest launcher APK for the phone installer
