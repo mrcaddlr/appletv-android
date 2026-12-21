@@ -50,6 +50,24 @@ public final class AdbConnectionManager extends AbsAdbConnectionManager {
         return instance;
     }
 
+    /**
+     * Discard the entire ADB transport and its worker threads after a dead stream.
+     * A fresh manager reuses the persisted key pair, so the TV does not need to be
+     * authorized again.
+     */
+    public static synchronized AdbConnectionManager reset(Context context) throws Exception {
+        AdbConnectionManager previous = instance;
+        instance = null;
+        if (previous != null) {
+            try {
+                previous.disconnect();
+            } catch (Exception ignored) {
+                // The old socket may already have died. Continue with a clean manager.
+            }
+        }
+        return get(context.getApplicationContext());
+    }
+
     private AdbConnectionManager(Context context) throws Exception {
         setApi(Build.VERSION.SDK_INT);
         File keyFile = new File(context.getFilesDir(), "adb-private-key.der");
