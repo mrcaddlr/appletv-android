@@ -228,7 +228,8 @@ public class MainActivity extends Activity {
                         try { manager.disconnect(); } catch (Exception ignored) { }
                         continue;
                     }
-                    String info = shell(manager, "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.product.device");
+                    String info = shellWithReconnect(manager, host,
+                            "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.product.device");
                     String lower = info.toLowerCase();
                     if (lower.contains("tcl") || lower.contains("g09")) {
                         tvIp = host;
@@ -262,6 +263,32 @@ public class MainActivity extends Activity {
                 showScanFailure("Scan failed: " + safeMessage(e));
             }
         });
+    }
+
+    /**
+     * ADB can accept the transport and then close the first shell stream while
+     * the TV is still settling after authorization. Retry the identity query
+     * once on a fresh transport instead of failing the whole discovery scan.
+     */
+    private static String shellWithReconnect(AbsAdbConnectionManager manager,
+                                             String host, String command) throws Exception {
+        Exception firstFailure = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                return shell(manager, command);
+            } catch (Exception e) {
+                if (firstFailure == null) firstFailure = e;
+                try { manager.disconnect(); } catch (Exception ignored) { }
+                if (attempt == 1) throw e;
+                try {
+                    if (!manager.connect(host, 5555)) throw firstFailure;
+                } catch (Exception reconnectFailure) {
+                    reconnectFailure.addSuppressed(firstFailure);
+                    throw reconnectFailure;
+                }
+            }
+        }
+        throw firstFailure == null ? new IOException("ADB shell failed after reconnect.") : firstFailure;
     }
 
     private List<String> findOpenAdbHosts() throws Exception {
