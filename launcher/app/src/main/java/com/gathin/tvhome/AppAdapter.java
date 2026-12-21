@@ -312,7 +312,7 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             Drawable icon = null;
             if (card != null) {
                 banner = bundledBanner(appBanners.get(pkg));
-                if (banner == null) banner = card.banner;
+                if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
                 icon = banner == null ? ri.loadIcon(pm) : null;
             } else if ("icon".equals(logoMode) || ("auto".equals(logoMode) && uniformTiles)) {
                 // App mark and tile background are controlled independently.
