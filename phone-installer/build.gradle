@@ -19,12 +19,20 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    signingConfigs {
+        release {
+            // Separate persistent identity for the companion, stable across every CI build.
+            storeFile file(System.getenv('COMPANION_KEYSTORE_PATH') ?: "${rootProject.projectDir}/signing/companion-release.jks")
+            storePassword System.getenv('COMPANION_STORE_PASSWORD') ?: project.findProperty('COMPANION_STORE_PASSWORD')
+            keyAlias System.getenv('COMPANION_KEY_ALIAS') ?: project.findProperty('COMPANION_KEY_ALIAS')
+            keyPassword System.getenv('COMPANION_KEY_PASSWORD') ?: project.findProperty('COMPANION_KEY_PASSWORD')
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
-            // The companion is distributed as a sideloadable APK from GitHub Releases.
-            // Without a signing config, release APKs are unsigned and Android refuses to install them.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
     }
 }
