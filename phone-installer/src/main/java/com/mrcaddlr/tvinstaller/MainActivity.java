@@ -1226,8 +1226,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         closeRemoteControlSession();
-        super.onDestroy();
+        discardAdbSession();
         worker.shutdownNow();
         probes.shutdownNow();
+        super.onDestroy();
     }
 }
