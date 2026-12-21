@@ -1210,47 +1210,76 @@ public class MainActivity extends Activity {
     }
 
     private File downloadLatestApk() throws Exception {
-        URL api = new URL("https://api.github.com/repos/mrcaddlr/appletv-android/releases/tags/latest");
-        HttpURLConnection connection = (HttpURLConnection) api.openConnection();
-        connection.setConnectTimeout(12000);
-        connection.setReadTimeout(20000);
-        connection.setRequestProperty("Accept", "application/vnd.github+json");
-        connection.setRequestProperty("User-Agent", "AppleTV-Android-Phone-Installer");
-        try {
-            int code = connection.getResponseCode();
-            if (code != 200) throw new IllegalStateException("No published launcher build is available yet (GitHub returned " + code + ").");
-            ByteArrayOutputStream jsonBytes = new ByteArrayOutputStream();
-            try (InputStream input = connection.getInputStream()) {
-                copy(input, jsonBytes);
-            }
-            JSONObject release = new JSONObject(jsonBytes.toString(StandardCharsets.UTF_8.name()));
-            JSONArray assets = release.getJSONArray("assets");
-            String downloadUrl = null;
-            for (int i = 0; i < assets.length(); i++) {
-                JSONObject asset = assets.getJSONObject(i);
-                if ("app-release.apk".equals(asset.optString("name"))) {
-                    downloadUrl = asset.optString("browser_download_url");
-                    break;
-                }
-            }
-            if (downloadUrl == null || downloadUrl.isEmpty()) throw new IllegalStateException("The latest GitHub release does not contain app-release.apk yet.");
-            HttpURLConnection apkConnection = (HttpURLConnection) new URL(downloadUrl).openConnection();
-            apkConnection.setConnectTimeout(15000);
-            apkConnection.setReadTimeout(45000);
-            apkConnection.setRequestProperty("User-Agent", "AppleTV-Android-Phone-Installer");
+        // Prefer the stable release, then fall back to the preview release published by CI.
+        String[] releaseTags = {"latest", "latest-preview"};
+        String[] assetNames = {"app-release.apk", "tv-home-preview.apk"};
+        String downloadUrl = null;
+        String lastProblem = "No stable or preview launcher release is published.";
+
+        for (int releaseIndex = 0; releaseIndex < releaseTags.length && downloadUrl == null; releaseIndex++) {
+            String tag = releaseTags[releaseIndex];
+            URL api = new URL("https://api.github.com/repos/mrcaddlr/appletv-android/releases/tags/" + tag);
+            HttpURLConnection connection = (HttpURLConnection) api.openConnection();
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(20000);
+            connection.setRequestProperty("Accept", "application/vnd.github+json");
+            connection.setRequestProperty("User-Agent", "AppleTV-Android-Phone-Installer");
             try {
-                if (apkConnection.getResponseCode() != 200) throw new IllegalStateException("Could not download the launcher APK.");
-                File output = new File(getCacheDir(), "app-release.apk");
-                try (InputStream input = apkConnection.getInputStream(); FileOutputStream file = new FileOutputStream(output)) {
-                    copy(input, file);
+                int code = connection.getResponseCode();
+                if (code == 404) {
+                    lastProblem = "Release '" + tag + "' was not found.";
+                    continue;
                 }
-                if (output.length() < 10000) throw new IllegalStateException("The downloaded APK looks incomplete.");
-                return output;
+                if (code != 200) {
+                    lastProblem = "GitHub returned HTTP " + code + " while checking release '" + tag + "'.";
+                    continue;
+                }
+                ByteArrayOutputStream jsonBytes = new ByteArrayOutputStream();
+                try (InputStream input = connection.getInputStream()) {
+                    copy(input, jsonBytes);
+                }
+                JSONObject release = new JSONObject(jsonBytes.toString(StandardCharsets.UTF_8.name()));
+                JSONArray assets = release.optJSONArray("assets");
+                if (assets == null) {
+                    lastProblem = "Release '" + tag + "' has no asset list.";
+                    continue;
+                }
+                String expectedAsset = assetNames[releaseIndex];
+                for (int i = 0; i < assets.length(); i++) {
+                    JSONObject asset = assets.getJSONObject(i);
+                    if (expectedAsset.equals(asset.optString("name"))) {
+                        downloadUrl = asset.optString("browser_download_url");
+                        if (downloadUrl != null && !downloadUrl.isEmpty()) break;
+                    }
+                }
+                if (downloadUrl == null || downloadUrl.isEmpty()) {
+                    downloadUrl = null;
+                    lastProblem = "Release '" + tag + "' does not contain " + expectedAsset + ".";
+                }
             } finally {
-                apkConnection.disconnect();
+                connection.disconnect();
             }
+        }
+
+        if (downloadUrl == null) {
+            throw new IllegalStateException("No downloadable launcher APK was found. " + lastProblem);
+        }
+
+        HttpURLConnection apkConnection = (HttpURLConnection) new URL(downloadUrl).openConnection();
+        apkConnection.setConnectTimeout(15000);
+        apkConnection.setReadTimeout(45000);
+        apkConnection.setRequestProperty("User-Agent", "AppleTV-Android-Phone-Installer");
+        try {
+            int code = apkConnection.getResponseCode();
+            if (code != 200) throw new IllegalStateException("GitHub returned HTTP " + code + " while downloading the launcher APK.");
+            File output = new File(getCacheDir(), "app-release.apk");
+            try (InputStream input = apkConnection.getInputStream(); FileOutputStream file = new FileOutputStream(output)) {
+                copy(input, file);
+            }
+            if (output.length() < 10000) throw new IllegalStateException("The downloaded APK looks incomplete.");
+            return output;
         } finally {
-            connection.disconnect();
+            apkConnection.disconnect();
         }
     }
 
