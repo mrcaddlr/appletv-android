@@ -132,14 +132,12 @@ public class MainActivity extends Activity {
         pageHost.addView(setupPage);
         pageHost.addView(settingsPage);
 
-        View tabDivider = new View(this);
-        tabDivider.setBackgroundColor(color(Color.rgb(225, 225, 230), Color.rgb(56, 56, 58)));
-        shell.addView(tabDivider, new LinearLayout.LayoutParams(-1, dp(1)));
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setGravity(Gravity.CENTER);
-        tabs.setPadding(dp(14), dp(7), dp(14), dp(7));
-        tabs.setBackgroundColor(surfaceColor());
+        tabs.setPadding(dp(7), dp(6), dp(7), dp(6));
+        tabs.setBackground(roundDrawable(surfaceColor(), 25));
+        tabs.setElevation(dp(8));
         String[] names = {"Remote", "Setup", "Settings"};
         String[] ids = {"remote", "setup", "settings"};
         String[] glyphs = {"⌖", "▤", "⚙"};
@@ -148,7 +146,7 @@ public class MainActivity extends Activity {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(8), dp(7), dp(8), dp(7));
+            item.setPadding(dp(8), dp(8), dp(8), dp(8));
             TextView glyph = new TextView(this);
             glyph.setText(glyphs[i]);
             glyph.setTextSize(20);
@@ -170,7 +168,11 @@ public class MainActivity extends Activity {
             tabs.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
             item.setTag("tab:" + id);
         }
-        shell.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(-1, -2);
+        tabParams.leftMargin = dp(16);
+        tabParams.rightMargin = dp(16);
+        tabParams.bottomMargin = dp(10);
+        shell.addView(tabs, tabParams);
         setContentView(shell);
         showTab(selectedTab);
         scanButton.setEnabled(true);
@@ -244,7 +246,7 @@ public class MainActivity extends Activity {
     }
 
     private View buildSetupPage() {
-        LinearLayout root = pageRoot("Setup", "Connect and manage your Apple TV-style home.");
+        LinearLayout root = pageRoot("Setup", "Connect your TV and manage its home screen.");
         LinearLayout connectionCard = card(root);
         addSectionLabel(connectionCard, "YOUR TV");
         device = new TextView(this);
@@ -467,7 +469,7 @@ public class MainActivity extends Activity {
             next.animate().alpha(1f).translationY(0f).setDuration(220)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         }
-        View nav = ((LinearLayout) pageHost.getParent()).getChildAt(2);
+        View nav = ((LinearLayout) pageHost.getParent()).getChildAt(1);
         if (nav instanceof LinearLayout) {
             LinearLayout tabs = (LinearLayout) nav;
             for (int i = 0; i < tabs.getChildCount(); i++) {
