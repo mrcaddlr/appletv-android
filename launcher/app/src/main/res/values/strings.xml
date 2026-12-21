@@ -116,6 +116,8 @@
     <string name="reorder">Reorder apps</string>
     <string name="tile_move">Move</string>
     <string name="tile_hide">Hide from Home</string>
+    <string name="manage_hidden_apps">Manage hidden apps</string>
+    <string name="hidden_apps_empty">No apps are hidden</string>
     <string name="tile_logo">Tile logo</string>
     <string name="tile_background">Tile background</string>
     <string name="tile_uninstall">Uninstall app…</string>
