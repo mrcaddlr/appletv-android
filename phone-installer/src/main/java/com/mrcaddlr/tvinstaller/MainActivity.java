@@ -930,7 +930,7 @@ public class MainActivity extends Activity {
 
     private Kadb createAdbSession(String host) {
         return Kadb.Companion.create(host, 5555, 3000, 0,
-                new KadbOptions(DelayedAckMode.AOSP_DEFAULT, null));
+                new KadbOptions(DelayedAckMode.AOSP_DEFAULT));
     }
 
     private void initAdbIdentity() throws Exception {
