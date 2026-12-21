@@ -62,7 +62,7 @@ jobs:
           java-version: "17"
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
-          packages: platforms;android-34 build-tools;34.0.0
+          packages: platforms;android-37 build-tools;36.0.0
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
       - name: Build and test debug variants
         working-directory: launcher
@@ -128,8 +128,8 @@ jobs:
         if: steps.signing.outputs.ready == 'true'
         run: |
           set -o pipefail
-          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          aapt="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           launcher_apk="launcher/app/build/outputs/apk/release/app-release.apk"
           phone_apk="$(find phone-installer/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$phone_apk" || { echo "::error::Phone companion APK was not found"; exit 1; }
