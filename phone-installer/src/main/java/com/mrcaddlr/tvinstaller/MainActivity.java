@@ -651,7 +651,7 @@ public class MainActivity extends Activity {
                 for (String host : candidates) {
                     Kadb manager = createAdbSession(host);
                     try {
-                        String handshake = shell(manager, "echo ok").trim();
+                        String handshake = manager.shell("echo ok").getAllOutput().trim();
                         if (!"ok".equals(handshake)) throw new IOException("ADB handshake returned an unexpected response.");
                         String info = shell(manager,
                                 "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.product.device");
@@ -853,7 +853,7 @@ public class MainActivity extends Activity {
         discardAdbSession();
         Kadb fresh = createAdbSession(tvIp);
         try {
-            String answer = shell(fresh, "echo ok").trim();
+            String answer = fresh.shell("echo ok").getAllOutput().trim();
             if (!"ok".equals(answer)) throw new IOException("The TV did not complete the ADB handshake.");
             adbSession = fresh;
             adbConnected = true;
