@@ -96,13 +96,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private LinearLayout pageHost;
-    private View remotePage;
-    private View setupPage;
-    private View settingsPage;
-    private String selectedTab = "remote";
-    private boolean darkMode;
-
     private int color(int light, int dark) { return darkMode ? dark : light; }
     private int pageBackground() { return color(Color.rgb(242, 242, 247), Color.rgb(0, 0, 0)); }
     private int surfaceColor() { return color(Color.WHITE, Color.rgb(28, 28, 30)); }
