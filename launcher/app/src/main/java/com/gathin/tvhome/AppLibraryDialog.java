@@ -454,6 +454,10 @@ final class AppLibraryDialog {
             Toast.makeText(activity, R.string.library_save_failed, Toast.LENGTH_LONG).show();
             return;
         }
+        if (add && !TilePreferences.setHidden(activity, app.activityInfo.packageName, false)) {
+            Toast.makeText(activity, R.string.library_save_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
         if (selectionMode) {
             updateSelectionFocus(app, add);
             changed.run();
