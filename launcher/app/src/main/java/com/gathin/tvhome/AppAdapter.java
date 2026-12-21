@@ -515,7 +515,8 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         // nothing on every frame; keep it under banners with transparent parts and under icon tiles.
         h.card.setBackground(e.banner != null && e.banner.getOpacity() == PixelFormat.OPAQUE ? null : h.cardBackground);
         if (uniformTiles && e.banner == null && e.icon != null) {
-            if (e.backdrop == null) e.backdrop = backdrop(e.icon, ambientColorAt(position));
+            // Keep the default tvOS tile surface neutral; app-brand colours belong to the logo, not a giant red/blue slab.
+            if (e.backdrop == null) e.backdrop = new int[]{0xFF343B49, 0xFF171C25};
             h.card.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, e.backdrop));
         }
         String tileBackground = TilePreferences.background(ctx, e.pkg);
