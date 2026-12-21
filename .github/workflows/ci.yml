@@ -100,13 +100,13 @@ jobs:
           if [ -z "$LAUNCHER_KEYSTORE_BASE64" ] || [ -z "$COMPANION_KEYSTORE_BASE64" ] ||
              [ -z "$LAUNCHER_STORE_PASSWORD" ] || [ -z "$LAUNCHER_KEY_ALIAS" ] || [ -z "$LAUNCHER_KEY_PASSWORD" ] ||
              [ -z "$COMPANION_STORE_PASSWORD" ] || [ -z "$COMPANION_KEY_ALIAS" ] || [ -z "$COMPANION_KEY_PASSWORD" ]; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Debug APKs were built. Add the eight persistent signing secrets to enable install-over-update release APKs."
-            exit 0
+            echo "persistent=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Persistent signing keys are not configured. Release APKs will still be built and verified with temporary CI keys; these APKs are not suitable for updating an existing install."
+          else
+            echo "persistent=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Restore persistent release signing keys
-        if: steps.signing.outputs.ready == 'true'
+        if: steps.signing.outputs.persistent == 'true'
         env:
           LAUNCHER_KEYSTORE_BASE64: ${{ secrets.LAUNCHER_KEYSTORE_BASE64 }}
           COMPANION_KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
@@ -117,21 +117,29 @@ jobs:
           printf '%s' "$COMPANION_KEYSTORE_BASE64" | base64 --decode > launcher/signing/companion-release.jks
           test -s launcher/signing/launcher-release.jks
           test -s launcher/signing/companion-release.jks
+      - name: Generate temporary release signing keys when needed
+        if: steps.signing.outputs.persistent != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p launcher/signing
+          keytool -genkeypair -noprompt -keystore launcher/signing/launcher-release.jks -storepass "${{ github.run_id }}-launcher" -keypass "${{ github.run_id }}-launcher" -alias launcher -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=CI Launcher Preview"
+          keytool -genkeypair -noprompt -keystore launcher/signing/companion-release.jks -storepass "${{ github.run_id }}-companion" -keypass "${{ github.run_id }}-companion" -alias companion -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=CI Companion Preview"
       - name: Unit tests, lint and release build
-        if: steps.signing.outputs.ready == 'true'
         working-directory: launcher
         env:
-          LAUNCHER_STORE_PASSWORD: ${{ secrets.LAUNCHER_STORE_PASSWORD }}
-          LAUNCHER_KEY_ALIAS: ${{ secrets.LAUNCHER_KEY_ALIAS }}
-          LAUNCHER_KEY_PASSWORD: ${{ secrets.LAUNCHER_KEY_PASSWORD }}
-          COMPANION_STORE_PASSWORD: ${{ secrets.COMPANION_STORE_PASSWORD }}
-          COMPANION_KEY_ALIAS: ${{ secrets.COMPANION_KEY_ALIAS }}
-          COMPANION_KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD }}
+          LAUNCHER_KEYSTORE_PATH: ${{ github.workspace }}/launcher/signing/launcher-release.jks
+          LAUNCHER_STORE_PASSWORD: ${{ secrets.LAUNCHER_STORE_PASSWORD || format('{0}-launcher', github.run_id) }}
+          LAUNCHER_KEY_ALIAS: ${{ secrets.LAUNCHER_KEY_ALIAS || 'launcher' }}
+          LAUNCHER_KEY_PASSWORD: ${{ secrets.LAUNCHER_KEY_PASSWORD || format('{0}-launcher', github.run_id) }}
+          COMPANION_KEYSTORE_PATH: ${{ github.workspace }}/launcher/signing/companion-release.jks
+          COMPANION_STORE_PASSWORD: ${{ secrets.COMPANION_STORE_PASSWORD || format('{0}-companion', github.run_id) }}
+          COMPANION_KEY_ALIAS: ${{ secrets.COMPANION_KEY_ALIAS || 'companion' }}
+          COMPANION_KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD || format('{0}-companion', github.run_id) }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :phone-installer:assembleRelease
       - name: Verify installable APK signatures and package IDs
-        if: steps.signing.outputs.ready == 'true'
+        if: always()
         run: |
           set -o pipefail
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
@@ -145,29 +153,29 @@ jobs:
           "$aapt" dump badging "$phone_apk" | grep -F "package: name='com.mrcaddlr.tvinstaller'"
           "$aapt" dump badging "$phone_apk" | grep -F "sdkVersion:'26'"
       - name: The launcher stays small
-        if: steps.signing.outputs.ready == 'true'
+        if: always()
         run: |
           size=$(stat -c %s launcher/app/build/outputs/apk/release/app-release.apk)
           echo "release APK: $((size / 1024)) KB"
           test "$size" -lt 655360 || { echo "APK is over 640 KB; the launcher targets 1 GB TVs, keep it small"; exit 1; }
       - name: Upload installable launcher APK
-        if: steps.signing.outputs.ready == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: appletv-android-release
+          name: appletv-android-release-${{ steps.signing.outputs.persistent == 'true' && 'stable' || 'preview' }}
           path: launcher/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
       - name: Upload phone installer APK
-        if: steps.signing.outputs.ready == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tv-installer-phone
+          name: tv-installer-phone-${{ steps.signing.outputs.persistent == 'true' && 'stable' || 'preview' }}
           path: phone-installer/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
       - name: Publish latest launcher APK for the phone installer
-        if: steps.signing.outputs.ready == 'true'
+        if: steps.signing.outputs.persistent == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
