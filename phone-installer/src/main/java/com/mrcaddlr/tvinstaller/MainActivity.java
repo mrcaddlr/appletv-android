@@ -914,17 +914,22 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 Kadb manager = ensureConnected();
-                String result = shellWithReconnect(manager, tvIp, "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME");
-                String component = null;
-                for (String line : result.split("\\r?\\n")) {
-                    String candidate = line.trim();
-                    if (candidate.startsWith(packageName + "/")) {
-                        component = candidate;
-                        break;
-                    }
+                String result = shellWithReconnect(manager, tvIp,
+                        "cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
+                String component = findPackageComponent(result, packageName);
+                if (component == null) {
+                    String resolved = shellWithReconnect(manager, tvIp,
+                            "cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME " + packageName);
+                    component = findPackageComponent(resolved, packageName);
                 }
                 if (component == null) {
-                    throw new IllegalStateException(label + " is not installed or does not expose a Home activity.");
+                    String installed = shellWithReconnect(manager, tvIp, "pm path " + packageName).trim();
+                    if (!installed.startsWith("package:")) {
+                        throw new IllegalStateException(label + " is not installed. Package check: "
+                                + (installed.isEmpty() ? "(empty)" : installed));
+                    }
+                    throw new IllegalStateException(label + " is installed, but Android cannot resolve its Home activity. "
+                            + "Package check: " + installed + ". Activity query: " + result.trim());
                 }
                 String changed = shellWithReconnect(manager, tvIp, "cmd package set-home-activity --user 0 " + component);
                 if (changed.toLowerCase().contains("error") || changed.toLowerCase().contains("unknown command")) {
