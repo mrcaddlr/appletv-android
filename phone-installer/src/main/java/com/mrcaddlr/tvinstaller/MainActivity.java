@@ -839,15 +839,38 @@ public class MainActivity extends Activity {
                 pushApk(manager, apk, "/data/local/tmp/appletv-android.apk");
                 runOnUiThread(() -> status.setText("Installing launcher on the TV…"));
                 String result = shellWithReconnect(manager, tvIp, "pm install -r /data/local/tmp/appletv-android.apk");
-                if (!result.contains("Success")) {
-                    throw new IllegalStateException(result.isEmpty() ? "The TV did not confirm installation." : result.trim());
+                if (!result.trim().equals("Success")) {
+                    throw new IllegalStateException(result.isEmpty()
+                            ? "Android did not confirm the APK installation."
+                            : "Android rejected the APK: " + result.trim());
                 }
+
+                // pm install can report success for a package that is not the launcher we expect.
+                // Verify the installed package and its HOME activity before telling the user it worked.
+                String installedPath = shellWithReconnect(manager, tvIp, "pm path com.gathin.tvhome").trim();
+                if (!installedPath.startsWith("package:") || installedPath.contains(" not found")) {
+                    throw new IllegalStateException("Android accepted the install command but com.gathin.tvhome is not installed. TV response: "
+                            + (installedPath.isEmpty() ? "(empty)" : installedPath));
+                }
+                String homeActivities = shellWithReconnect(manager, tvIp,
+                        "cmd package query-activities --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME");
+                String homeComponent = findPackageComponent(homeActivities, "com.gathin.tvhome");
+                if (homeComponent == null) {
+                    String resolved = shellWithReconnect(manager, tvIp,
+                            "cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME com.gathin.tvhome");
+                    homeComponent = findPackageComponent(resolved, "com.gathin.tvhome");
+                }
+                if (homeComponent == null) {
+                    throw new IllegalStateException("The package is installed at " + installedPath
+                            + " but Android cannot resolve a Home activity for it. Install is not marked complete.");
+                }
+
                 closeRemoteControlSession();
                 try { manager.close(); } catch (Exception ignored) { }
                 adbConnected = false;
                 runOnUiThread(() -> {
-                    device.setText("Launcher installed");
-                    status.setText("Success. The launcher is on your TV. Choose it as the Home app only after you have tested it.");
+                    device.setText("Launcher verified");
+                    status.setText("Installed and verified. Android can see the Apple TV launcher Home activity.");
                     installButton.setEnabled(false);
                     scanButton.setEnabled(true);
                 });
@@ -861,6 +884,20 @@ public class MainActivity extends Activity {
         });
     }
 
+
+    private String findPackageComponent(String output, String packageName) {
+        if (output == null) return null;
+        for (String line : output.split("\\r?\\n")) {
+            String candidate = line.trim();
+            int marker = candidate.indexOf(packageName + "/");
+            if (marker < 0) continue;
+            candidate = candidate.substring(marker).split("\\s+", 2)[0];
+            if (candidate.matches(java.util.regex.Pattern.quote(packageName) + "/[A-Za-z0-9_.$]+")) {
+                return candidate;
+            }
+        }
+        return null;
+    }
 
     private void confirmHomeSwitch(String packageName, String label) {
         new AlertDialog.Builder(this)
