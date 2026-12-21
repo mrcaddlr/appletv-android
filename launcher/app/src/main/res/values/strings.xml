@@ -53,6 +53,11 @@
     <string name="columns_label">Apps per row</string>
     <string name="rows_below_dock_label">Rows below dock</string>
     <string name="dock_opacity_label">Dock band opacity</string>
+    <string name="dock_glass_state">Liquid glass dock: %1$s</string>
+    <string name="glass_style_state">Focus glass: %1$s</string>
+    <string name="glass_style_full">Liquid glass</string>
+    <string name="glass_style_rim">Glass rim</string>
+    <string name="glass_style_halo">Glass halo</string>
     <string name="wallpaper_label">Wallpaper</string>
     <string name="add_background">Add background image…</string>
     <string name="background_imported">Background added and applied</string>
