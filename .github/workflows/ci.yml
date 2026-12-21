@@ -64,20 +64,55 @@ jobs:
         with:
           packages: platforms;android-34 build-tools;34.0.0
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+      - name: Build and test debug variants
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :phone-installer:assembleDebug
+      - name: Upload debug APKs for development testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-companion-debug-builds
+          path: |
+            launcher/app/build/outputs/apk/debug/*.apk
+            phone-installer/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check for persistent release signing keys
+        id: signing
+        env:
+          LAUNCHER_KEYSTORE_BASE64: ${{ secrets.LAUNCHER_KEYSTORE_BASE64 }}
+          COMPANION_KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
+          LAUNCHER_STORE_PASSWORD: ${{ secrets.LAUNCHER_STORE_PASSWORD }}
+          LAUNCHER_KEY_ALIAS: ${{ secrets.LAUNCHER_KEY_ALIAS }}
+          LAUNCHER_KEY_PASSWORD: ${{ secrets.LAUNCHER_KEY_PASSWORD }}
+          COMPANION_STORE_PASSWORD: ${{ secrets.COMPANION_STORE_PASSWORD }}
+          COMPANION_KEY_ALIAS: ${{ secrets.COMPANION_KEY_ALIAS }}
+          COMPANION_KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$LAUNCHER_KEYSTORE_BASE64" ] || [ -z "$COMPANION_KEYSTORE_BASE64" ] ||
+             [ -z "$LAUNCHER_STORE_PASSWORD" ] || [ -z "$LAUNCHER_KEY_ALIAS" ] || [ -z "$LAUNCHER_KEY_PASSWORD" ] ||
+             [ -z "$COMPANION_STORE_PASSWORD" ] || [ -z "$COMPANION_KEY_ALIAS" ] || [ -z "$COMPANION_KEY_PASSWORD" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Debug APKs were built. Add the eight persistent signing secrets to enable install-over-update release APKs."
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Restore persistent release signing keys
+        if: steps.signing.outputs.ready == 'true'
         env:
           LAUNCHER_KEYSTORE_BASE64: ${{ secrets.LAUNCHER_KEYSTORE_BASE64 }}
           COMPANION_KEYSTORE_BASE64: ${{ secrets.COMPANION_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          test -n "$LAUNCHER_KEYSTORE_BASE64" || { echo "::error::Add the LAUNCHER_KEYSTORE_BASE64 repository secret"; exit 1; }
-          test -n "$COMPANION_KEYSTORE_BASE64" || { echo "::error::Add the COMPANION_KEYSTORE_BASE64 repository secret"; exit 1; }
           mkdir -p launcher/signing
           printf '%s' "$LAUNCHER_KEYSTORE_BASE64" | base64 --decode > launcher/signing/launcher-release.jks
           printf '%s' "$COMPANION_KEYSTORE_BASE64" | base64 --decode > launcher/signing/companion-release.jks
           test -s launcher/signing/launcher-release.jks
           test -s launcher/signing/companion-release.jks
       - name: Unit tests, lint and release build
+        if: steps.signing.outputs.ready == 'true'
         working-directory: launcher
         env:
           LAUNCHER_STORE_PASSWORD: ${{ secrets.LAUNCHER_STORE_PASSWORD }}
@@ -90,6 +125,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :phone-installer:assembleRelease
       - name: Verify installable APK signatures and package IDs
+        if: steps.signing.outputs.ready == 'true'
         run: |
           set -o pipefail
           apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
@@ -103,11 +139,13 @@ jobs:
           "$aapt" dump badging "$phone_apk" | grep -F "package: name='com.mrcaddlr.tvinstaller'"
           "$aapt" dump badging "$phone_apk" | grep -F "sdkVersion:'26'"
       - name: The launcher stays small
+        if: steps.signing.outputs.ready == 'true'
         run: |
           size=$(stat -c %s launcher/app/build/outputs/apk/release/app-release.apk)
           echo "release APK: $((size / 1024)) KB"
           test "$size" -lt 655360 || { echo "APK is over 640 KB; the launcher targets 1 GB TVs, keep it small"; exit 1; }
       - name: Upload installable launcher APK
+        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: appletv-android-release
@@ -115,6 +153,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload phone installer APK
+        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: tv-installer-phone
@@ -122,6 +161,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish latest launcher APK for the phone installer
+        if: steps.signing.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
