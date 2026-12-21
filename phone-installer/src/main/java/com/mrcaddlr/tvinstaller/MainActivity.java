@@ -278,7 +278,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 AbsAdbConnectionManager manager = ensureConnected();
-                shell(manager, "input keyevent " + keyCode);
+                shellWithReconnect(manager, tvIp, "input keyevent " + keyCode);
                 runOnUiThread(() -> status.setText("Remote: " + label));
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -363,18 +363,29 @@ public class MainActivity extends Activity {
      * the TV is still settling after authorization. Retry the identity query
      * once on a fresh transport instead of failing the whole discovery scan.
      */
-    private static String shellWithReconnect(AbsAdbConnectionManager manager,
-                                             String host, String command) throws Exception {
+    private String shellWithReconnect(AbsAdbConnectionManager manager,
+                                      String host, String command) throws Exception {
+        if (host == null || host.trim().isEmpty()) {
+            throw new IllegalStateException("TV address is missing. Find your TV again.");
+        }
         Exception firstFailure = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
-                return shell(manager, command);
+                String result = shell(manager, command);
+                adbConnected = true;
+                return result;
             } catch (Exception e) {
                 if (firstFailure == null) firstFailure = e;
+                adbConnected = false;
                 try { manager.disconnect(); } catch (Exception ignored) { }
                 if (attempt == 1) throw e;
                 try {
-                    if (!manager.connect(host, 5555)) throw firstFailure;
+                    if (!manager.connect(host, 5555)) {
+                        throw new IllegalStateException(
+                                "TV ADB connection was closed and could not be reopened. Check the TV's network debugging authorization.",
+                                firstFailure);
+                    }
+                    adbConnected = true;
                 } catch (Exception reconnectFailure) {
                     reconnectFailure.addSuppressed(firstFailure);
                     throw reconnectFailure;
@@ -441,14 +452,11 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 File apk = downloadLatestApk();
-                AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
-                if (!adbConnected && !manager.connect(tvIp, 5555)) {
-                    throw new IllegalStateException("ADB connection was lost. Approve the TV prompt if it appears, then scan again.");
-                }
+                AbsAdbConnectionManager manager = ensureConnected();
                 runOnUiThread(() -> status.setText("Sending APK to " + tvIp + "…"));
                 pushApk(manager, apk, "/data/local/tmp/appletv-android.apk");
                 runOnUiThread(() -> status.setText("Installing launcher on the TV…"));
-                String result = shell(manager, "pm install -r /data/local/tmp/appletv-android.apk");
+                String result = shellWithReconnect(manager, tvIp, "pm install -r /data/local/tmp/appletv-android.apk");
                 if (!result.contains("Success")) {
                     throw new IllegalStateException(result.isEmpty() ? "The TV did not confirm installation." : result.trim());
                 }
@@ -486,7 +494,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 AbsAdbConnectionManager manager = ensureConnected();
-                String result = shell(manager, "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME");
+                String result = shellWithReconnect(manager, tvIp, "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME");
                 String component = null;
                 for (String line : result.split("\\r?\\n")) {
                     String candidate = line.trim();
@@ -498,11 +506,11 @@ public class MainActivity extends Activity {
                 if (component == null) {
                     throw new IllegalStateException(label + " is not installed or does not expose a Home activity.");
                 }
-                String changed = shell(manager, "cmd package set-home-activity --user 0 " + component);
+                String changed = shellWithReconnect(manager, tvIp, "cmd package set-home-activity --user 0 " + component);
                 if (changed.toLowerCase().contains("error") || changed.toLowerCase().contains("unknown command")) {
                     throw new IllegalStateException(changed.trim());
                 }
-                String launch = shell(manager, "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+                String launch = shellWithReconnect(manager, tvIp, "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
                 runOnUiThread(() -> {
                     status.setText("Home app switched to " + label + ". " + launch.trim());
                     setManagementBusy(false);
@@ -531,8 +539,8 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 AbsAdbConnectionManager manager = ensureConnected();
-                String all = shell(manager, "pm list packages -s --user 0");
-                String disabled = shell(manager, "pm list packages -d --user 0");
+                String all = shellWithReconnect(manager, tvIp, "pm list packages -s --user 0");
+                String disabled = shellWithReconnect(manager, tvIp, "pm list packages -d --user 0");
                 Set<String> disabledSet = parsePackages(disabled);
                 Set<String> packages = parsePackages(all);
                 List<String> entries = new ArrayList<>();
@@ -651,7 +659,7 @@ public class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 AbsAdbConnectionManager manager = ensureConnected();
-                String result = shell(manager, "pm disable-user --user 0 " + pkg);
+                String result = shellWithReconnect(manager, tvIp, "pm disable-user --user 0 " + pkg);
                 if (result.toLowerCase().contains("error") || result.toLowerCase().contains("unknown package")) {
                     throw new IllegalStateException(result.trim());
                 }
@@ -701,7 +709,7 @@ public class MainActivity extends Activity {
             try {
                 AbsAdbConnectionManager manager = ensureConnected();
                 for (String pkg : changes) {
-                    String result = shell(manager, "pm enable --user 0 " + pkg);
+                    String result = shellWithReconnect(manager, tvIp, "pm enable --user 0 " + pkg);
                     String lower = result.toLowerCase();
                     if (lower.contains("enabled") && !lower.contains("error")) remaining.remove(pkg);
                 }
