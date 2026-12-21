@@ -61,6 +61,11 @@ public class MainActivity extends Activity {
     private final List<Button> remoteButtons = new ArrayList<>();
     private String tvIp;
     private boolean adbConnected;
+    // Remote keys share one long-lived shell process. One-shot shell commands
+    // close their ADB stream after every key and have been unreliable on this TV.
+    private AdbStream remoteControlStream;
+    private OutputStream remoteControlInput;
+    private AbsAdbConnectionManager remoteControlManager;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -277,18 +282,66 @@ public class MainActivity extends Activity {
         }
         final String target = tvIp;
         worker.execute(() -> {
-            try {
-                AbsAdbConnectionManager manager = ensureConnected();
-                shellWithReconnect(manager, target, "input keyevent " + keyCode);
-                runOnUiThread(() -> status.setText("Sent " + label + " to your TV."));
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    status.setText("Remote command failed: " + safeMessage(e)
-                            + ". Tap again to reconnect and retry.");
-                    setRemoteEnabled(tvIp != null);
-                });
+            Exception lastFailure = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    ensureRemoteControlSession(target);
+                    remoteControlInput.write((keyCode + "\n").getBytes(StandardCharsets.US_ASCII));
+                    remoteControlInput.flush();
+                    runOnUiThread(() -> status.setText("Sent " + label + " to your TV."));
+                    return;
+                } catch (Exception e) {
+                    lastFailure = e;
+                    closeRemoteControlSession();
+                    if (attempt == 0) {
+                        try {
+                            AdbConnectionManager.reset(this);
+                        } catch (Exception resetFailure) {
+                            resetFailure.addSuppressed(e);
+                            lastFailure = resetFailure;
+                        }
+                    }
+                }
             }
+            final String detail = lastFailure == null ? "connection unavailable" : safeMessage(lastFailure);
+            runOnUiThread(() -> {
+                status.setText("The TV connection was interrupted. Reconnecting did not complete. Tap Find TV to reconnect. (" + detail + ")");
+                setRemoteEnabled(tvIp != null);
+            });
         });
+    }
+
+    private void ensureRemoteControlSession(String target) throws Exception {
+        if (remoteControlStream != null && !remoteControlStream.isClosed()
+                && remoteControlManager != null && remoteControlManager.isConnected()) {
+            return;
+        }
+        closeRemoteControlSession();
+        AbsAdbConnectionManager manager = ensureConnected();
+        // Keep one interactive shell alive and feed it key codes. This avoids
+        // opening and closing an ADB shell stream for every remote-button tap.
+        String command = "while IFS= read -r key; do input keyevent \"$key\" >/dev/null 2>&1; done";
+        AdbStream stream = manager.openStream("shell:" + command);
+        if (stream.isClosed()) {
+            throw new IOException("The TV closed the remote-control session while opening it.");
+        }
+        remoteControlManager = manager;
+        remoteControlStream = stream;
+        remoteControlInput = stream.openOutputStream();
+    }
+
+    private void closeRemoteControlSession() {
+        AdbStream stream = remoteControlStream;
+        remoteControlStream = null;
+        remoteControlInput = null;
+        remoteControlManager = null;
+        if (stream != null) {
+            try {
+                stream.close();
+            } catch (Exception ignored) {
+                // The transport may already have closed the stream.
+            }
+        }
     }
 
     private void scanForTv() {
@@ -392,6 +445,7 @@ public class MainActivity extends Activity {
                 lastFailure = e;
                 adbConnected = false;
                 try {
+                    closeRemoteControlSession();
                     active = AdbConnectionManager.reset(this);
                 } catch (Exception resetFailure) {
                     resetFailure.addSuppressed(e);
@@ -479,6 +533,7 @@ public class MainActivity extends Activity {
                 if (!result.contains("Success")) {
                     throw new IllegalStateException(result.isEmpty() ? "The TV did not confirm installation." : result.trim());
                 }
+                closeRemoteControlSession();
                 try { manager.disconnect(); } catch (Exception ignored) { }
                 adbConnected = false;
                 runOnUiThread(() -> {
@@ -921,6 +976,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        closeRemoteControlSession();
         super.onDestroy();
         worker.shutdownNow();
         probes.shutdownNow();
