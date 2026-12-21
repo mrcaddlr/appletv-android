@@ -307,15 +307,27 @@ public class AppAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             String label = card != null ? card.label : Cards.cleanLabel(
                     appLabels.containsKey(pkg) ? appLabels.get(pkg) : String.valueOf(ri.loadLabel(pm)), pkg);
             if (!seen.add(pkg + '\n' + label)) continue;
+            String logoMode = TilePreferences.logo(ctx, pkg);
             Drawable banner = null;
-            // uniform_tiles draws the icon, so an app's banner is never loaded. A module card keeps its banner.
-            if (!(uniformTiles && card == null)) {
+            Drawable icon = null;
+            if (card != null) {
+                banner = bundledBanner(appBanners.get(pkg));
+                if (banner == null) banner = card.banner;
+                icon = banner == null ? ri.loadIcon(pm) : null;
+            } else if ("icon".equals(logoMode) || ("auto".equals(logoMode) && uniformTiles)) {
+                // App mark and tile background are controlled independently.
+                icon = ri.loadIcon(pm);
+            } else if ("none".equals(logoMode)) {
+                // Leave the tile blank; the app name remains below the card.
+            } else if ("banner".equals(logoMode)) {
                 banner = bundledBanner(appBanners.get(pkg));
                 if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
+                if (banner == null) icon = ri.loadIcon(pm);
+            } else {
+                banner = bundledBanner(appBanners.get(pkg));
+                if (banner == null) banner = iconTiles.contains(pkg) ? iconBanner(ri.loadIcon(pm)) : loadBanner(pm, ri);
+                icon = banner == null ? ri.loadIcon(pm) : null;
             }
-            // The icon is only drawn (and sampled for the glow) when there is no banner, so a tile with a
-            // banner skips loading and decoding it.
-            Drawable icon = banner == null ? ri.loadIcon(pm) : null;
             if (card != null) {
                 fresh.add(new Entry(Entry.CARD, label, component, banner, icon, card.caption, card.accent));
             } else {
