@@ -5,8 +5,6 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
-import android.database.Cursor;
-import android.provider.OpenableColumns;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -53,6 +51,10 @@ public final class LauncherSettingsActivity extends Activity {
     private String clockFormat;
     private boolean animations;
     private boolean advancedEffects;
+    private boolean dockGlass;
+    private String glassStyle;
+    private TextView dockGlassChoice;
+    private TextView glassStyleChoice;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -72,6 +74,8 @@ public final class LauncherSettingsActivity extends Activity {
         clockFormat = config.clockFormat;
         animations = config.animations;
         advancedEffects = config.animations && config.advancedEffects;
+        dockGlass = config.dockGlass;
+        glassStyle = config.glassStyle;
 
         int[] ids = {R.id.columns4, R.id.columns5, R.id.columns6, R.id.columns7};
         for (int i = 0; i < ids.length; i++) {
@@ -135,6 +139,21 @@ public final class LauncherSettingsActivity extends Activity {
         wallpaperChoice.setOnClickListener(v -> showWallpaperPicker());
         addBackgroundChoice = findViewById(R.id.addBackgroundChoice);
         addBackgroundChoice.setOnClickListener(v -> pickBackground());
+        dockGlassChoice = findViewById(R.id.dockGlassChoice);
+        dockGlassChoice.setOnClickListener(v -> {
+            dockGlass = !dockGlass;
+            choices.edit().putBoolean("dock_glass", dockGlass).apply();
+            changed();
+            refresh();
+        });
+        glassStyleChoice = findViewById(R.id.glassStyleChoice);
+        glassStyleChoice.setOnClickListener(v -> {
+            glassStyle = Config.GLASS_DEFAULT.equals(glassStyle) ? Config.GLASS_RIM
+                    : Config.GLASS_RIM.equals(glassStyle) ? Config.GLASS_HALO : Config.GLASS_DEFAULT;
+            choices.edit().putString("glass_style", glassStyle).apply();
+            changed();
+            refresh();
+        });
         animationsChoice = findViewById(R.id.animationsChoice);
         animationsChoice.setOnClickListener(v -> {
             animations = !animations;
@@ -166,7 +185,7 @@ public final class LauncherSettingsActivity extends Activity {
         followThemeChoice.setOnClickListener(v -> {
             if (!hasOnTvChoices()) return;
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
-                    .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
+                    .remove("advanced_effects").remove("dock_glass").remove("glass_style").remove(Config.WALLPAPER_CHOICE_KEY)
                     .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY).commit();
             Config current = Config.load(this);
             columns = current.columns;
@@ -175,6 +194,8 @@ public final class LauncherSettingsActivity extends Activity {
             clockFormat = current.clockFormat;
             animations = current.animations;
             advancedEffects = current.animations && current.advancedEffects;
+            dockGlass = current.dockGlass;
+            glassStyle = current.glassStyle;
             changed();
             refresh();
         });
@@ -235,6 +256,7 @@ public final class LauncherSettingsActivity extends Activity {
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         pick.addCategory(Intent.CATEGORY_OPENABLE);
         pick.setType("image/*");
+        pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg", "image/png", "image/webp"});
         pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             startActivityForResult(pick, PICK_BACKGROUND);
@@ -251,7 +273,7 @@ public final class LauncherSettingsActivity extends Activity {
         String mime = getContentResolver().getType(uri);
         String extension = "image/png".equals(mime) ? ".png"
                 : "image/webp".equals(mime) ? ".webp"
-                : "image/jpeg".equals(mime) ? ".jpg" : ".img";
+                : ".jpg";
         File base = Config.dir(this);
         File folder = base == null ? null : new File(base, "wallpapers");
         if (folder == null || (!folder.isDirectory() && !folder.mkdirs())) {
@@ -368,6 +390,10 @@ public final class LauncherSettingsActivity extends Activity {
                 getString(animations ? R.string.on : R.string.off)));
         advancedChoice.setText(getString(R.string.advanced_effects_state,
                 getString(advancedEffects ? R.string.on : R.string.off)));
+        dockGlassChoice.setText(getString(R.string.dock_glass_state, getString(dockGlass ? R.string.on : R.string.off)));
+        glassStyleChoice.setText(getString(R.string.glass_style_state,
+                getString(Config.GLASS_DEFAULT.equals(glassStyle) ? R.string.glass_style_full
+                        : Config.GLASS_RIM.equals(glassStyle) ? R.string.glass_style_rim : R.string.glass_style_halo)));
         advancedChoice.setEnabled(animations);
         advancedChoice.setAlpha(animations ? 1f : 0.5f);
         String wallpaperCurrent = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
