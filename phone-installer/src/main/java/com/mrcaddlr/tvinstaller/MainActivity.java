@@ -67,12 +67,6 @@ public class MainActivity extends Activity {
     private OutputStream remoteControlInput;
     private AbsAdbConnectionManager remoteControlManager;
 
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        buildUi();
-        scanForTv();
-    }
-
     private LinearLayout pageHost;
     private View remotePage;
     private View setupPage;
@@ -99,6 +93,7 @@ public class MainActivity extends Activity {
     private int accentColor() { return Color.rgb(0, 122, 255); }
 
     private void buildUi() {
+        remoteButtons.clear();
         int background = pageBackground();
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
@@ -258,6 +253,9 @@ public class MainActivity extends Activity {
             choices.addView(choice, new LinearLayout.LayoutParams(0, -1, 1f));
             choice.setOnClickListener(v -> {
                 getSharedPreferences("appearance", MODE_PRIVATE).edit().putString("mode", value).apply();
+                darkMode = "dark".equals(value) || ("system".equals(value)
+                        && (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        == android.content.res.Configuration.UI_MODE_NIGHT_YES);
                 buildUi();
             });
         }
