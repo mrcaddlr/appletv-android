@@ -22,6 +22,9 @@ android {
     buildTypes {
         release {
             minifyEnabled false
+            // The companion is distributed as a sideloadable APK from GitHub Releases.
+            // Without a signing config, release APKs are unsigned and Android refuses to install them.
+            signingConfig signingConfigs.debug
         }
     }
 }
