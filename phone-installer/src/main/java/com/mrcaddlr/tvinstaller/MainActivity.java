@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -63,9 +64,9 @@ public class MainActivity extends Activity {
     private boolean adbConnected;
     // Remote keys share one long-lived shell process. One-shot shell commands
     // close their ADB stream after every key and have been unreliable on this TV.
-    private AdbStream remoteControlStream;
+    private volatile AdbStream remoteControlStream;
     private OutputStream remoteControlInput;
-    private AbsAdbConnectionManager remoteControlManager;
+    private volatile AbsAdbConnectionManager remoteControlManager;
 
     private LinearLayout pageHost;
     private View remotePage;
@@ -566,10 +567,10 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            final String detail = lastFailure == null ? "connection unavailable" : safeMessage(lastFailure);
+            if (lastFailure != null) Log.e("TVCompanion", "Remote-control ADB session failed", lastFailure);
             runOnUiThread(() -> {
-                status.setText("The TV connection was interrupted. Reconnecting did not complete. Tap Find TV to reconnect. (" + detail + ")");
-                setRemoteEnabled(tvIp != null);
+                status.setText("The TV connection was interrupted. Tap Find TV to reconnect.");
+                setRemoteEnabled(false);
             });
         });
     }
@@ -583,14 +584,42 @@ public class MainActivity extends Activity {
         AbsAdbConnectionManager manager = ensureConnected();
         // Keep one interactive shell alive and feed it key codes. This avoids
         // opening and closing an ADB shell stream for every remote-button tap.
+        // exec: is a raw, non-PTY stream. Tellyscope uses the same raw exec pipe
+        // for its persistent on-TV key helper; unlike a PTY, it does not echo input.
         String command = "while IFS= read -r key; do input keyevent \"$key\" >/dev/null 2>&1; done";
-        AdbStream stream = manager.openStream("shell:" + command);
+        AdbStream stream = manager.openStream("exec:" + command);
         if (stream.isClosed()) {
             throw new IOException("The TV closed the remote-control session while opening it.");
         }
+        InputStream output = stream.openInputStream();
         remoteControlManager = manager;
         remoteControlStream = stream;
         remoteControlInput = stream.openOutputStream();
+        watchRemoteControlStream(stream, output);
+    }
+
+    private void watchRemoteControlStream(AdbStream stream, InputStream output) {
+        probes.execute(() -> {
+            try (InputStream input = output) {
+                copy(input, new ByteArrayOutputStream());
+            } catch (Exception e) {
+                Log.e("TVCompanion", "Remote-control stream ended", e);
+            } finally {
+                if (remoteControlStream == stream) {
+                    remoteControlStream = null;
+                    remoteControlInput = null;
+                    remoteControlManager = null;
+                    adbConnected = false;
+                    runOnUiThread(() -> {
+                        if (tvIp != null) {
+                            status.setText("The TV remote disconnected. Tap Find TV to reconnect.");
+                            setRemoteEnabled(false);
+                        }
+                    });
+                    try { stream.close(); } catch (Exception ignored) { }
+                }
+            }
+        });
     }
 
     private void closeRemoteControlSession() {
