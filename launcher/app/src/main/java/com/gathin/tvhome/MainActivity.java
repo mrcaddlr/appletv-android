@@ -3,6 +3,7 @@ package com.gathin.tvhome;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -469,6 +470,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        android.util.Log.i("TvHome.Home", "Creating Home activity; task=" + getTaskId()
+                + ", savedState=" + (savedInstanceState != null));
         setContentView(R.layout.activity_main);
         density = getResources().getDisplayMetrics().density;
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
@@ -1091,6 +1094,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        android.util.Log.i("TvHome.Home", "HOME intent delivered to existing activity; task=" + getTaskId()
+                + ", stopped=" + stopped + ", windowFocus=" + hasWindowFocus());
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openLibraryIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
@@ -3958,10 +3963,17 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             pickUp(at);
             Toast.makeText(this, R.string.reorder_hint, Toast.LENGTH_LONG).show();
         });
+        addSettingsMenuRow(rows, popup, R.string.tile_hide, () -> {
+            if (TilePreferences.setHidden(this, pkg, true)) reloadApps(false);
+            else Toast.makeText(this, R.string.library_save_failed, Toast.LENGTH_LONG).show();
+        });
+        addSettingsMenuRow(rows, popup, R.string.tile_logo, () -> chooseTileLogo(pkg));
+        addSettingsMenuRow(rows, popup, R.string.tile_background, () -> chooseTileBackground(pkg));
         if (appLibraryEnabled) addSettingsMenuRow(rows, popup, R.string.library_remove_shortcut, () -> {
             if (LibraryApps.save(this, pkg, false)) reloadApps(false);
             else Toast.makeText(this, R.string.library_save_failed, Toast.LENGTH_LONG).show();
         });
+        addSettingsMenuRow(rows, popup, R.string.tile_uninstall, () -> uninstallTileApp(pkg));
         // Some firmware has no App info page at all; a row that only toasts "can't open" helps nobody.
         Intent info = SystemSettings.appInfo(this, pkg);
         if (info != null) addSettingsMenuRow(rows, popup, R.string.library_app_info, () -> open(info));
@@ -3983,6 +3995,42 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
         }
         rows.getChildAt(0).requestFocus();
+    }
+
+    private void chooseTileLogo(String pkg) {
+        String[] labels = {"Automatic", "App logo", "Banner artwork", "No logo"};
+        String[] values = {"auto", "icon", "banner", "none"};
+        String current = TilePreferences.logo(this, pkg);
+        int selected = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(current)) selected = i;
+        new AlertDialog.Builder(this).setTitle(R.string.tile_logo)
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    if (TilePreferences.setLogo(this, pkg, values[which])) reloadApps(false);
+                    dialog.dismiss();
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseTileBackground(String pkg) {
+        String[] labels = {"Default", "Liquid glass", "Dark", "Red", "Blue", "Light", "Transparent"};
+        String[] values = {"default", "glass", "dark", "red", "blue", "light", "transparent"};
+        String current = TilePreferences.background(this, pkg);
+        int selected = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(current)) selected = i;
+        new AlertDialog.Builder(this).setTitle(R.string.tile_background)
+                .setSingleChoiceItems(labels, selected, (dialog, which) -> {
+                    if (TilePreferences.setBackground(this, pkg, values[which])) reloadApps(false);
+                    dialog.dismiss();
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void uninstallTileApp(String pkg) {
+        try {
+            startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)));
+        } catch (ActivityNotFoundException unavailable) {
+            Intent info = SystemSettings.appInfo(this, pkg);
+            if (info != null) open(info);
+            else Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void addSettingsMenuRow(LinearLayout rows, PopupWindow popup, int title, Runnable action) {
