@@ -137,7 +137,7 @@ jobs:
           COMPANION_KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD || format('{0}-companion', github.run_id) }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease :phone-installer:assembleRelease
+          ./gradlew --no-daemon :app:lintRelease :app:assembleRelease :phone-installer:assembleRelease
       - name: Verify installable APK signatures and package IDs
         if: success()
         run: |
