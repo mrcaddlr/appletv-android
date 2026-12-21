@@ -368,31 +368,48 @@ public class MainActivity extends Activity {
         if (host == null || host.trim().isEmpty()) {
             throw new IllegalStateException("TV address is missing. Find your TV again.");
         }
-        Exception firstFailure = null;
-        for (int attempt = 0; attempt < 2; attempt++) {
+
+        AbsAdbConnectionManager active = manager;
+        Exception lastFailure = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
             try {
-                String result = shell(manager, command);
+                // The library exposes the transport state. Do not trust the UI flag
+                // after the TV or Wi-Fi has dropped the underlying socket.
+                if (!active.isConnected()) {
+                    if (attempt > 0) {
+                        active = AdbConnectionManager.reset(this);
+                    }
+                    if (!active.connect(host, 5555) && !active.isConnected()) {
+                        throw new IOException("TV refused the ADB reconnection.");
+                    }
+                }
+                String result = shell(active, command);
                 adbConnected = true;
                 return result;
             } catch (Exception e) {
-                if (firstFailure == null) firstFailure = e;
+                lastFailure = e;
                 adbConnected = false;
-                try { manager.disconnect(); } catch (Exception ignored) { }
-                if (attempt == 1) throw e;
                 try {
-                    if (!manager.connect(host, 5555)) {
-                        throw new IllegalStateException(
-                                "TV ADB connection was closed and could not be reopened. Check the TV's network debugging authorization.",
-                                firstFailure);
+                    active = AdbConnectionManager.reset(this);
+                } catch (Exception resetFailure) {
+                    resetFailure.addSuppressed(e);
+                    lastFailure = resetFailure;
+                }
+                if (attempt < 2) {
+                    try {
+                        if (!active.isConnected() && !active.connect(host, 5555)) {
+                            throw new IOException("TV did not accept the new ADB transport.");
+                        }
+                    } catch (Exception reconnectFailure) {
+                        reconnectFailure.addSuppressed(lastFailure);
+                        lastFailure = reconnectFailure;
                     }
-                    adbConnected = true;
-                } catch (Exception reconnectFailure) {
-                    reconnectFailure.addSuppressed(firstFailure);
-                    throw reconnectFailure;
                 }
             }
         }
-        throw firstFailure == null ? new IOException("ADB shell failed after reconnect.") : firstFailure;
+        throw lastFailure == null
+                ? new IOException("ADB shell failed after three connection attempts.")
+                : lastFailure;
     }
 
     private List<String> findOpenAdbHosts() throws Exception {
@@ -525,9 +542,14 @@ public class MainActivity extends Activity {
     }
 
     private AbsAdbConnectionManager ensureConnected() throws Exception {
-        AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
         if (tvIp == null) throw new IllegalStateException("Find the TV first.");
-        if (!adbConnected && !manager.connect(tvIp, 5555)) throw new IllegalStateException("ADB connection failed. Check the TV's authorization prompt.");
+        AbsAdbConnectionManager manager = AdbConnectionManager.get(this);
+        if (!manager.isConnected()) {
+            adbConnected = false;
+            if (!manager.connect(tvIp, 5555) && !manager.isConnected()) {
+                throw new IllegalStateException("ADB connection failed. Check that the TV is awake and still authorizes this phone.");
+            }
+        }
         adbConnected = true;
         return manager;
     }
