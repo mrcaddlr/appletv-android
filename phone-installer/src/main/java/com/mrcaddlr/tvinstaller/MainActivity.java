@@ -7,11 +7,13 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -79,6 +81,8 @@ public class MainActivity extends Activity {
     private View settingsPage;
     private String selectedTab = "remote";
     private boolean darkMode;
+    private View remoteConnectionDot;
+    private TextView remoteConnectionLabel;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -157,7 +161,12 @@ public class MainActivity extends Activity {
             label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             item.addView(glyph);
             item.addView(label);
-            item.setOnClickListener(v -> showTab(id));
+            item.setOnClickListener(v -> {
+                if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("haptics", true)) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                }
+                showTab(id);
+            });
             tabs.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
             item.setTag("tab:" + id);
         }
@@ -186,6 +195,28 @@ public class MainActivity extends Activity {
 
     private View buildRemotePage() {
         LinearLayout root = pageRoot("Remote", "A simple, precise way to control your TV.");
+        LinearLayout connection = card(root);
+        connection.setOrientation(LinearLayout.HORIZONTAL);
+        connection.setGravity(Gravity.CENTER_VERTICAL);
+        remoteConnectionDot = new View(this);
+        remoteConnectionDot.setBackground(roundDrawable(Color.rgb(142, 142, 147), 20));
+        connection.addView(remoteConnectionDot, new LinearLayout.LayoutParams(dp(9), dp(9)));
+        remoteConnectionLabel = new TextView(this);
+        remoteConnectionLabel.setText("Not connected");
+        remoteConnectionLabel.setTextColor(primaryText());
+        remoteConnectionLabel.setTextSize(14);
+        remoteConnectionLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        LinearLayout.LayoutParams connectionLabelParams = new LinearLayout.LayoutParams(0, -2, 1f);
+        connectionLabelParams.leftMargin = dp(10);
+        connection.addView(remoteConnectionLabel, connectionLabelParams);
+        TextView setupLink = new TextView(this);
+        setupLink.setText("Setup  ›");
+        setupLink.setTextColor(accentColor());
+        setupLink.setTextSize(13);
+        setupLink.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        connection.addView(setupLink);
+        setupLink.setOnClickListener(v -> showTab("setup"));
+        updateRemoteConnectionUi(tvIp != null && adbConnected, tvIp == null ? "Not connected" : "Connected to your TV");
         LinearLayout padCard = card(root);
         addSectionLabel(padCard, "NAVIGATION");
         TextView hint = bodyText("Tap to move. Hold a direction to repeat.");
@@ -339,6 +370,19 @@ public class MainActivity extends Activity {
                 buildUi();
             });
         }
+        LinearLayout interaction = card(root);
+        addSectionLabel(interaction, "INTERACTION");
+        Switch haptics = new Switch(this);
+        haptics.setText("Haptic feedback");
+        haptics.setTextColor(primaryText());
+        haptics.setTextSize(14);
+        haptics.setChecked(getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("haptics", true));
+        haptics.setOnCheckedChangeListener((button, checked) ->
+                getSharedPreferences("appearance", MODE_PRIVATE).edit().putBoolean("haptics", checked).apply());
+        LinearLayout.LayoutParams hapticParams = new LinearLayout.LayoutParams(-1, dp(48));
+        hapticParams.topMargin = dp(7);
+        interaction.addView(haptics, hapticParams);
+
         LinearLayout about = card(root);
         addSectionLabel(about, "ABOUT");
         TextView appName = new TextView(this);
@@ -403,6 +447,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = dp(top);
         parent.addView(label, p);
+    }
+
+    private void updateRemoteConnectionUi(boolean connected, String message) {
+        if (remoteConnectionLabel == null || remoteConnectionDot == null) return;
+        remoteConnectionLabel.setText(message);
+        int dotColor = connected ? Color.rgb(52, 199, 89) : Color.rgb(142, 142, 147);
+        remoteConnectionDot.setBackground(roundDrawable(dotColor, 20));
     }
 
     private void showTab(String tab) {
@@ -475,6 +526,9 @@ public class MainActivity extends Activity {
         button.setStateListAnimator(null);
         button.setOnTouchListener((view, event) -> {
             if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                if (getSharedPreferences("appearance", MODE_PRIVATE).getBoolean("haptics", true)) {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                }
                 view.animate().scaleX(.975f).scaleY(.975f).setDuration(90).start();
             } else if (event.getAction() == android.view.MotionEvent.ACTION_UP
                     || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
@@ -568,6 +622,7 @@ public class MainActivity extends Activity {
                 discardAdbSession();
                 runOnUiThread(() -> {
                     status.setText("The TV connection was interrupted. Tap Find TV to reconnect.");
+                    updateRemoteConnectionUi(false, "Connection interrupted");
                     setRemoteEnabled(false);
                 });
             }
@@ -633,6 +688,7 @@ public class MainActivity extends Activity {
         setRemoteEnabled(false);
         device.setText("Searching your Wi-Fi network…");
         status.setText("Checking for Android TV devices with ADB enabled.");
+        updateRemoteConnectionUi(false, "Searching for your TV");
         worker.execute(() -> {
             try {
                 List<String> candidates = findOpenAdbHosts();
@@ -657,6 +713,7 @@ public class MainActivity extends Activity {
                             runOnUiThread(() -> {
                                 device.setText(pretty.isEmpty() ? "TCL Android TV" : pretty);
                                 status.setText("Connected at " + host + ":5555");
+                                updateRemoteConnectionUi(true, "Connected to your TV");
                                 installButton.setEnabled(true);
                                 appsButton.setEnabled(true);
                                 appleHomeButton.setEnabled(true);
@@ -1202,6 +1259,7 @@ public class MainActivity extends Activity {
 
     private void showScanFailure(String message) {
         runOnUiThread(() -> {
+            updateRemoteConnectionUi(false, "Not connected");
             device.setText("TV not found");
             status.setText(message);
             scanButton.setEnabled(true);
